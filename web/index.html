@@ -27,6 +27,17 @@ html,body{margin:0;height:var(--H);background:#000;color:#ddd;font:14px -apple-s
 .row{flex:1;display:flex;gap:4px}
 .key{flex:1 1 0;min-width:0;display:flex;align-items:center;justify-content:center;background:#3a3a3c;border-radius:6px;font-size:13px}
 .key.down{background:#636366}.key.on{background:#0a84ff;color:#fff}
+#kb2{display:none;flex:0 0 76px;flex-direction:column;gap:4px}
+/* 좁은 화면(듀오의 커버 화면, 일반 아이폰): 글자 키보드는 키가 너무 작아지므로 자주 쓰는 키 두 줄과 큰 트랙패드만 둔다.
+   글자는 '글 보내기'로 아이폰 키보드를 쓴다. 연결 상태는 시계와 겹치지 않게 맥 화면 왼쪽 아래 구석에 둔다. */
+@media (max-width:500px){
+  #kb{display:none} #kb2{display:flex}
+  #deck{--crease:6px}
+  #tools{flex:0 0 64px;flex-wrap:wrap}
+  #mon{flex:1 0 100%}
+  #pad{flex:1}
+  #info{top:auto;left:8px;bottom:calc(var(--H) - var(--sp) + 2px)}
+}
 #pad{flex:2;background:#2c2c2e;border-radius:10px 10px var(--corner) var(--corner)}
 #cursor{position:fixed;width:10px;height:10px;margin:-6px;border-radius:50%;background:#fff;border:2px solid #000;pointer-events:none;display:none;z-index:5}
 #status{position:fixed;top:0;left:0;right:0;height:var(--sp);display:flex;align-items:center;justify-content:center;text-align:center;padding:20px;box-sizing:border-box;z-index:6;background:#000c}
@@ -59,20 +70,26 @@ body.flat #unflat{display:flex}
   <input id="pass" type="password" placeholder="VNC 암호 (화면 공유에서 지정한 것)">
   <button>연결</button>
 </form>
-<div id="deck"><div id="tools"><div id="mon"></div><div class="key" id="zo">－</div><div class="key" id="zi">＋</div><div class="key" id="flatb">펼침</div><div class="key" id="pasteb">글 보내기</div></div><div id="kb"></div><div id="pad"></div></div>
+<div id="deck"><div id="tools"><div id="mon"></div><div class="key" id="zo">－</div><div class="key" id="zi">＋</div><div class="key" id="flatb">펼침</div><div class="key" id="pasteb">글 보내기</div></div><div id="kb"></div><div id="kb2"></div><div id="pad"></div></div>
 
 <script type="module">
 import RFB from './novnc/core/rfb.js';
 
 const $ = id => document.getElementById(id);
 const q = new URLSearchParams(location.search);
-const SF = q.get('split') ? q.get('split') / 100 : .5;   // 접힌 선 위치
-document.documentElement.style.setProperty('--sf', SF);
+// 화면:조작부 비율. 듀오 안쪽 화면은 접힌 선(절반)에 맞추고, 좁은 화면은 접힌 선이 없으므로 맥 화면 한 장이 들어갈 만큼만 위에 준다.
+const narrow = () => innerWidth < 500;
+let flat = false, safeTop = 0;
+const applySplit = () => document.documentElement.style.setProperty('--sf', flat ? 1 : q.get('split') ? q.get('split') / 100 : narrow() ? .45 : .5);
 // 높이는 %가 아니라 innerHeight(--H)로 잡는다. 홈 화면 앱에서 black-translucent를 쓰면 100%는 상태 줄만큼 짧게(951 → 869) 나와
 // 아래가 비고 키보드가 올라간다. (듀오에서 잰 값: innerHeight 951, clientHeight 869, screen.height 678 = 커버 화면이라 못 쓴다)
-const setH = () => document.documentElement.style.setProperty('--H', innerHeight + 'px');
+const setH = () => {
+  document.documentElement.style.setProperty('--H', innerHeight + 'px'); applySplit();
+  const p = document.createElement('div'); p.style.cssText = 'position:fixed;visibility:hidden;padding-top:env(safe-area-inset-top)';
+  document.body.append(p); safeTop = parseFloat(getComputedStyle(p).paddingTop) || 0; p.remove();
+};
 setH(); addEventListener('resize', setH);
-const TOPPAD = q.has('top') ? +q.get('top') : 20;   // 맥 화면 위쪽 여백
+const topPad = () => q.has('top') ? +q.get('top') : narrow() ? safeTop : 20;   // 맥 화면 위쪽 여백. 좁은 화면은 시계 줄을 통째로 비운다
 const SPEED = +q.get('speed') || 1;          // 트랙패드 속도
 const REPEAT_DELAY = 400, REPEAT_MS = 50;    // 길게 누르기 반복 (macOS는 주입된 키를 스스로 반복하지 않는다)
 
@@ -92,7 +109,11 @@ const ROWS = [   // 글자 하나 = 그 글자 키, [표시, keysym, 너비]
   [['⌃',K.ctrl], ['⌥',K.opt], ['⌘',K.cmd,1.3], ['',0x20,5], ['⌘',K.cmd,1.3], ['⌥',K.opt],
    ['←',K.left], ['↓',K.down], ['↑',K.up], ['→',K.right]],
 ];
-for (const row of ROWS) {
+const MINI = [   // 좁은 화면용: 글자 없이 자주 쓰는 키만
+  [['esc',K.esc], ['⇥',K.tab], ['⌃',K.ctrl], ['⌥',K.opt], ['⌘',K.cmd], ['⇧',K.shift]],
+  [['⌫',K.del], ['←',K.left], ['↓',K.down], ['↑',K.up], ['→',K.right], ['⏎',K.ret]],
+];
+for (const [rows, host] of [[ROWS, 'kb'], [MINI, 'kb2']]) for (const row of rows) {
   const r = document.createElement('div'); r.className = 'row';
   for (const k of row) {
     const [label, sym, w] = typeof k === 'string' ? [k, k.charCodeAt(0), 1] : k;
@@ -101,7 +122,7 @@ for (const row of ROWS) {
     el.dataset.sym = sym; if (typeof k === 'string') el.dataset.ch = k;
     r.append(el);
   }
-  $('kb').append(r);
+  $(host).append(r);
 }
 
 // ---------- 한글 (두벌식) ----------
@@ -138,7 +159,7 @@ let rfb = null, connected = false;
 let out = (sym, down) => rfb?.sendKey(sym, null, down);   // 자체 점검에서 바꿔 끼운다
 const latched = new Set(), held = new Set(), used = new Set();
 let repeat;
-const paint = () => document.querySelectorAll('#kb .key').forEach(el => {
+const paint = () => document.querySelectorAll('.key[data-sym]').forEach(el => {
   const sym = +el.dataset.sym, ch = el.dataset.ch;
   el.classList.toggle('on', latched.has(sym) || (sym === -1 && hangul));
   if (ch) el.textContent = hangul && JAMO[ch] || ch;   // 한글 모드에서는 키에 자모를 보여 준다
@@ -182,10 +203,10 @@ function keyUp(el) {
   for (const m of [...latched]) if (!held.has(m)) { latched.delete(m); out(m, false); }
   paint();
 }
-const keyOf = e => e.target.closest('.key');
-$('kb').addEventListener('pointerdown', e => { const el = keyOf(e); if (el) { el.classList.add('down'); keyDown(el); } });
+const keyOf = e => e.target.closest('.key[data-sym]');   // 두 키보드의 키 (도구 줄 단추는 제외)
+$('deck').addEventListener('pointerdown', e => { const el = keyOf(e); if (el) { el.classList.add('down'); keyDown(el); } });
 for (const t of ['pointerup', 'pointercancel'])
-  $('kb').addEventListener(t, e => { const el = keyOf(e); if (el) { el.classList.remove('down'); keyUp(el); } });
+  $('deck').addEventListener(t, e => { const el = keyOf(e); if (el) { el.classList.remove('down'); keyUp(el); } });
 
 // ---------- 트랙패드 ----------
 // 한 손가락 = 이동, 탭 = 클릭, 두 손가락 탭 = 우클릭, 두 손가락 끌기 = 스크롤, 길게 누른 뒤 끌기 = 드래그
@@ -281,7 +302,7 @@ function layout() {
   const fit = displays[sel - 1] ? Sw / d.w : Math.min(Sw, Sh / ar);   // 모니터는 너비 맞춤, 전체는 통째로 보이게
   const Fw = fit * zoom, Fh = Fw * ar, rw = d.w * Fw, rh = d.h * Fh;
   panX = rw <= Sw ? (Sw - rw) / 2 - d.x * Fw : follow(panX, cx / cv.width * Fw, Sw, Sw - (d.x + d.w) * Fw, -d.x * Fw);
-  panY = rh <= Sh ? Math.min(TOPPAD, Sh - rh) - d.y * Fh : follow(panY, cy / cv.height * Fh, Sh, Sh - (d.y + d.h) * Fh, -d.y * Fh);   // 남으면 위쪽에 붙인다 (접힌 선 쪽을 비운다)
+  panY = rh <= Sh ? Math.min(topPad(), Sh - rh) - d.y * Fh : follow(panY, cy / cv.height * Fh, Sh, Sh - (d.y + d.h) * Fh, -d.y * Fh);   // 남으면 위쪽에 붙인다 (접힌 선 쪽을 비운다)
   v.style.cssText = `width:${Fw}px;height:${Fh}px;left:${panX}px;top:${panY}px`;
 }
 const ZOOMS = [1, 1.5, 2, 3];
@@ -341,7 +362,7 @@ addEventListener('resize', layout);
 // 펼친 자세에서는 화면을 직접 터치해 조작한다 (탭 = 클릭, 길게 누르기 = 우클릭, 두 손가락 끌기 = 스크롤: noVNC 기본 동작).
 function setFlat(f) {
   document.body.classList.toggle('flat', f);
-  document.documentElement.style.setProperty('--sf', f ? 1 : SF);
+  flat = f; applySplit();
   layout(); const cv = canvas(); if (cv) dotAt(cv);
 }
 $('flatb').onpointerdown = () => setFlat(true); $('unflat').onpointerdown = () => setFlat(false);
