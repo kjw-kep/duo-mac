@@ -1,0 +1,6 @@
+.venv/
+*.log
+displays
+web/displays.json
+web/displays.tmp
+.DS_Store
