@@ -7,6 +7,8 @@ IP=$(ipconfig getifaddr en0 || ipconfig getifaddr en1)
 echo "아이폰 사파리에서 열기:  http://$IP:$PORT/   (또는 http://$(scutil --get LocalHostName).local:$PORT/)"
 TS=/Applications/Tailscale.app/Contents/MacOS/Tailscale
 [ -x "$TS" ] && TSIP=$("$TS" ip -4 2>/dev/null | head -1) && [ -n "$TSIP" ] && echo "밖에서(Tailscale) 열기:   http://$TSIP:$PORT/"
+# tailscale serve 가 켜져 있으면 https 주소도 알려 준다 (암호 저장·클립보드는 https 주소에서만 된다)
+[ -x "$TS" ] && "$TS" serve status 2>/dev/null | grep -m1 -o "https://[^ ]*" | sed "s/^/https 주소:              /"
 # caffeinate: 서버가 도는 동안 맥이 스스로 잠들지 않게 한다 (전원 연결 시). 덮개를 닫으면 그래도 잠든다.
 # .venv이 없으면 새로 만든다. python3 -m 으로 부르므로 폴더를 옮겨도 동작한다.
 [ -x .venv/bin/python3 ] && .venv/bin/python3 -c "import websockify" 2>/dev/null || { python3 -m venv .venv && .venv/bin/pip -q install websockify; } || exit 1
