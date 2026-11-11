@@ -25,7 +25,8 @@ html,body{margin:0;height:var(--H);background:#000;color:#ddd;font:14px -apple-s
   padding:var(--crease) 6px 6px;background:#1c1c1e}
 #kb{flex:3;display:flex;flex-direction:column;gap:4px}
 .row{flex:1;display:flex;gap:4px}
-.key{flex:1 1 0;min-width:0;display:flex;align-items:center;justify-content:center;background:#3a3a3c;border-radius:6px;font-size:13px}
+.key{flex:1 1 0;min-width:0;display:flex;align-items:center;justify-content:center;background:#3a3a3c;border-radius:6px;font-size:20px}
+#tools .key{font-size:13px}   /* 도구 줄은 글자 수가 많아 작게 둔다 */
 .key.down{background:#636366}.key.on{background:#0a84ff;color:#fff}
 #kb2{display:none;flex:0 0 76px;flex-direction:column;gap:4px}
 /* 좁은 화면(듀오의 커버 화면, 일반 아이폰): 글자 키보드는 키가 너무 작아지므로 자주 쓰는 키 두 줄과 큰 트랙패드만 둔다.
@@ -39,6 +40,8 @@ html,body{margin:0;height:var(--H);background:#000;color:#ddd;font:14px -apple-s
   #info{top:auto;left:8px;bottom:calc(var(--H) - var(--sp) + 2px)}
 }
 #pad{flex:2;background:#2c2c2e;border-radius:10px 10px var(--corner) var(--corner)}
+/* 눌린 글자를 손가락 위로 크게 띄운다 (손가락에 가려 무엇이 눌렸는지 안 보이므로) */
+#pop{position:fixed;transform:translate(-50%,-100%);min-width:46px;height:54px;padding:0 8px;box-sizing:border-box;border-radius:10px;background:#636366;color:#fff;font-size:26px;display:none;align-items:center;justify-content:center;z-index:9;pointer-events:none;box-shadow:0 2px 8px #0008}
 #cursor{position:fixed;width:10px;height:10px;margin:-6px;border-radius:50%;background:#fff;border:2px solid #000;pointer-events:none;display:none;z-index:5}
 #status{position:fixed;top:0;left:0;right:0;height:var(--sp);display:flex;align-items:center;justify-content:center;text-align:center;padding:20px;box-sizing:border-box;z-index:6;background:#000c}
 #status:empty{display:none}
@@ -58,6 +61,7 @@ body.flat #unflat{display:flex}
 <div id="screen"><div id="view"></div></div>
 <div id="info"><div id="net">●</div><div id="ver" style="font-size:10px;color:#888"></div></div>
 <div id="cursor"></div>
+<div id="pop"></div>
 <div id="dbg" style="position:fixed;top:env(safe-area-inset-top);left:0;z-index:8;font-size:11px;background:#000a;color:#0f0;pointer-events:none"></div>
 <div id="status"></div>
 <div class="key" id="unflat">⌨︎</div>
@@ -162,7 +166,10 @@ let repeat;
 const paint = () => document.querySelectorAll('.key[data-sym]').forEach(el => {
   const sym = +el.dataset.sym, ch = el.dataset.ch;
   el.classList.toggle('on', latched.has(sym) || (sym === -1 && hangul));
-  if (ch) el.textContent = hangul && JAMO[ch] || ch;   // 한글 모드에서는 키에 자모를 보여 준다
+  if (ch) {   // 지금 누르면 나올 글자를 키에 보여 준다: 한글 모드는 자모, ⇧가 켜져 있으면 대문자·기호·쌍자음
+    const sh = latched.has(K.shift);
+    el.textContent = hangul ? JAMO[sh ? ch.toUpperCase() : ch] || JAMO[ch] || (sh && SHIFTED[ch]) || ch : sh ? SHIFTED[ch] || ch.toUpperCase() : ch;
+  }
 });
 
 // 보조키: 한 번 누르면 켜져서 다음 키 하나에 적용된다. 누른 채 다른 키를 치면 손을 뗄 때까지 유지된다.
@@ -203,10 +210,35 @@ function keyUp(el) {
   for (const m of [...latched]) if (!held.has(m)) { latched.delete(m); out(m, false); }
   paint();
 }
-const keyOf = e => e.target.closest('.key[data-sym]');   // 두 키보드의 키 (도구 줄 단추는 제외)
-$('deck').addEventListener('pointerdown', e => { const el = keyOf(e); if (el) { el.classList.add('down'); keyDown(el); } });
-for (const t of ['pointerup', 'pointercancel'])
-  $('deck').addEventListener(t, e => { const el = keyOf(e); if (el) { el.classList.remove('down'); keyUp(el); } });
+// ---------- 터치 판정 (아이폰 키보드가 하는 보정 중 부작용 없는 것들) ----------
+// 1) 빈틈 없는 판정: 키 사이 틈이나 가장자리를 눌러도 가장 가까운 키로 받는다 (틈을 누르면 입력이 사라지던 문제).
+// 2) 위치 보정: 손가락은 보려던 곳보다 조금 아래에 닿으므로 판정 지점을 YOFF 만큼 위로 올린다. 주소 뒤 ?yoff=5 로 조정.
+// 3) 손가락이 미끄러져도 처음 누른 키를 뗀다 (다른 키가 떼어져 누른 키가 눌린 채 남던 문제).
+const YOFF = q.has('yoff') ? +q.get('yoff') : 3;
+const nearest = (els, v, lo, hi) => {   // v에서 [lo, hi] 구간까지의 거리가 가장 짧은 요소
+  let best, bd = Infinity;
+  for (const el of els) { const b = el.getBoundingClientRect(), d = v < b[lo] ? b[lo] - v : v > b[hi] ? v - b[hi] : 0; if (d < bd) { bd = d; best = el; } }
+  return best;
+};
+function keyAt(x, y) {
+  const kb = $(narrow() ? 'kb2' : 'kb'), r = kb.getBoundingClientRect();
+  if (y < r.top - 3 || y > r.bottom + 3) return null;   // 키보드 밖 (도구 줄, 트랙패드)
+  return nearest(nearest(kb.children, y - YOFF, 'top', 'bottom').children, x, 'left', 'right');
+}
+function pop(el) {
+  const p = $('pop'); if (!el || !el.dataset.ch) { p.style.display = 'none'; return; }
+  const b = el.getBoundingClientRect();
+  p.textContent = el.textContent; p.style.display = 'flex'; p.style.left = b.left + b.width / 2 + 'px'; p.style.top = b.top - 6 + 'px';
+}
+const pressed = new Map();   // pointerId → 그 손가락이 누른 키
+$('deck').addEventListener('pointerdown', e => {
+  const el = keyAt(e.clientX, e.clientY); if (!el) return;
+  pressed.set(e.pointerId, el); el.classList.add('down'); pop(el); keyDown(el);
+});
+for (const t of ['pointerup', 'pointercancel']) addEventListener(t, e => {
+  const el = pressed.get(e.pointerId); if (!el) return;
+  pressed.delete(e.pointerId); el.classList.remove('down'); pop(null); keyUp(el);
+});
 
 // ---------- 트랙패드 ----------
 // 한 손가락 = 이동, 탭 = 클릭, 두 손가락 탭 = 우클릭, 두 손가락 끌기 = 스크롤, 길게 누른 뒤 끌기 = 드래그
@@ -441,7 +473,7 @@ document.addEventListener('visibilitychange', keepAwake);
 // ---------- 자체 점검: 주소 뒤에 ?selftest ----------
 if (q.has('selftest')) {
   const log = []; out = (s, d) => log.push((d ? '+' : '-') + s.toString(16));
-  const key = t => [...document.querySelectorAll('.key')].find(el => el.textContent === t);
+  const key = t => [...document.querySelectorAll('.key')].find(el => el.dataset.ch === t || el.textContent === t);
   const tap = t => { keyDown(key(t)); keyUp(key(t)); };
   const eq = (name, want) => { console.assert(log.join(' ') === want, name, log.join(' ')); const ok = log.join(' ') === want; log.length = 0; return ok; };
   const res = [];
@@ -455,6 +487,11 @@ if (q.has('selftest')) {
   tap(''); for (const t of 'ㄷㅏㄹㄱㅗㅏ') tap(t); log.length = 0;   // 닭+ㅗ → 달고, +ㅏ → 달과
   res.push(render(H) === '과'); tap('한/영');
   res.push([...'a한\n'].map(c => keysymOf(c).toString(16)).join(' ') === '61 100d55c ff0d');   // 글 보내기: 영문·한글·줄바꿈
+  { // 터치 판정: 키 한가운데, 옆 키와의 틈(왼쪽 키에 더 가까운 지점), 아랫줄과의 틈 → 모두 f
+    const f = key('f').getBoundingClientRect(), g = key('g').getBoundingClientRect(), my = f.top + f.height / 2 + YOFF;
+    res.push(narrow() || (keyAt(f.left + f.width / 2, my) === key('f') && keyAt((f.right + g.left) / 2 - 1, my) === key('f') && keyAt(f.left + 5, f.bottom + 1 + YOFF) === key('f')));
+    tap('⇧'); res.push(key('a').textContent === 'A' && key('1').textContent === '!'); tap('⇧'); log.length = 0;   // ⇧ 상태가 키에 보인다
+  }
   clearTimeout(repeat);
   // 모니터 확대: 가짜 화면(4080×2154)에서 가운데 모니터를 고르면 그 영역이 화면 칸 안에 꽉 차야 한다
   const fake = document.createElement('canvas'); fake.width = 4080; fake.height = 2154;
