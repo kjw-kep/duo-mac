@@ -49,7 +49,7 @@ html,body{margin:0;height:var(--H);background:#000;color:#ddd;font:14px -apple-s
 #status{position:fixed;top:0;left:0;right:0;height:var(--sp);display:flex;align-items:center;justify-content:center;text-align:center;padding:20px;box-sizing:border-box;z-index:6;background:#000c}
 #status:empty{display:none}
 #creds{position:fixed;top:10%;left:50%;transform:translateX(-50%);z-index:7;background:#2c2c2e;padding:16px;border-radius:12px;display:none;flex-direction:column;gap:8px;width:240px}
-#creds input,#creds button{font-size:16px;padding:8px;border-radius:8px;border:0}
+#creds>input,#creds button{font-size:16px;padding:8px;border-radius:8px;border:0}
 /* 펼친 자세: 키보드를 숨기고 맥 화면을 전체로. 오른쪽 아래 단추로 되돌린다 */
 body.flat #deck{display:none}
 #unflat{position:fixed;right:14px;bottom:calc(env(safe-area-inset-bottom) + 14px);z-index:6;display:none;width:52px;height:44px;flex:none;background:#3a3a3ccc}
@@ -58,7 +58,7 @@ body.flat #unflat{display:flex}
 #paste{position:fixed;top:calc(env(safe-area-inset-top) + 8px);left:50%;transform:translateX(-50%);z-index:7;background:#2c2c2e;padding:12px;border-radius:12px;display:none;flex-direction:column;gap:8px;width:min(86%,420px)}
 #paste textarea{font-size:16px;height:96px;border-radius:8px;border:0;padding:8px;-webkit-user-select:text;user-select:text;touch-action:auto}
 #paste div{display:flex;gap:8px}#paste button{flex:1;font-size:16px;padding:8px;border-radius:8px;border:0}
-#paste label{font-size:14px;display:flex;gap:8px;align-items:center}#plive{width:20px;height:20px}
+#paste label,#creds label{font-size:14px;display:flex;gap:8px;align-items:center}#plive,#keep{width:20px;height:20px}
 </style>
 </head>
 <body>
@@ -72,45 +72,25 @@ body.flat #unflat{display:flex}
 <form id="paste">
   <textarea id="ptext" placeholder="여기에 붙여넣거나 입력한 뒤 보내기를 누르세요"></textarea>
   <label><input type="checkbox" id="plive"> 입력하는 대로 바로 맥에 치기 (받아쓰기용)</label>
-  <button type="button" id="pclip" style="display:none">클립보드에서 가져오기</button>
+  <button type="button" id="pclip" style="display:none">아이폰 클립보드 가져오기</button>
+  <button type="button" id="pmac">맥에서 복사한 글 가져오기</button>
   <div><button type="button" id="pclose">닫기</button><button>맥으로 보내기</button></div>
 </form>
 <form id="creds">
-  <input id="pass" type="password" placeholder="VNC 암호 (화면 공유에서 지정한 것)">
+  <input id="user" placeholder="맥 계정 이름" autocapitalize="none" autocorrect="off" spellcheck="false">
+  <input id="pass" type="password" placeholder="맥 로그인 암호">
+  <label><input type="checkbox" id="keep"> 이 아이폰에 암호 기억</label>
   <button>연결</button>
 </form>
 <div id="deck"><div id="tools"><div id="mon"></div><div class="key" id="zo">－</div><div class="key" id="zi">＋</div><div class="key" id="flatb">펼침</div><div class="key" id="pasteb">글 보내기</div><div class="key" id="kbt">자판</div></div><div id="pad"></div></div>
 
 <script type="module">
-import RFB from './novnc/core/rfb.js';
+import RFB from './noVNC/core/rfb.js';
+import './ard/ard-patch.js';   // Apple 화면 공유 전용 기능을 noVNC에 덧붙인다: 맥 계정 로그인, 가벼운 압축, 모니터 선택, 실제 커서, 클립보드 (noVNC-ARD, MPL 2.0)
 
 const $ = id => document.getElementById(id);
 const q = new URLSearchParams(location.search);   // 주소 뒤 조정값: split speed top yoff / 시험용: debug selftest demo (README 참고)
-
-// ---------- 보는 모니터만 받아 오기 ----------
-// 맥은 모니터 전부를 한 장(예: 4080×2154)으로 보낸다. 한 대만 보고 있으면 나머지 모니터의 변화는 받을 필요가 없다.
-// noVNC는 화면을 받을 때마다 "전체에서 바뀐 부분"을 다시 요청하므로, 그 요청의 범위를 고른 모니터로 바꿔 끼운다.
-let rx = 0, fbus = 0, keyT = 0; const echoes = [];   // rx·fbus·echoes = 측정용 (받은 바이트, 화면 갱신 횟수, 키→다음 갱신 시간)
-const region = () => {
-  const d = displays[sel - 1], cv = canvas(); if (!d || !cv) return null;
-  const x = Math.floor(d.x * cv.width), y = Math.floor(d.y * cv.height);
-  return {x, y, w: Math.min(cv.width - x, Math.ceil(d.w * cv.width)), h: Math.min(cv.height - y, Math.ceil(d.h * cv.height))};
-};
-const fbur = RFB.messages.fbUpdateRequest;
-RFB.messages.fbUpdateRequest = (sock, inc, x, y, w, h) => {
-  fbus++; if (keyT) { echoes.push(performance.now() - keyT); keyT = 0; }
-  const r = inc && region();
-  return r ? fbur(sock, inc, r.x, r.y, r.w, r.h) : fbur(sock, inc, x, y, w, h);
-};
-// 키를 누른 직후 갱신 요청을 하나 더 보낸다. noVNC는 화면을 다 받은 뒤에야 다음 요청을 보내므로, 그 사이(왕복 한 번)에
-// 찍힌 글자는 다음 요청이 맥에 닿을 때까지 기다린다. 요청을 미리 걸어 두면 맥이 글자가 찍히는 즉시 보낼 수 있다.
-// 모니터를 바꾸면 새로 보이는 영역을 통째로 다시 받는다 (그동안 안 받아서 옛 그림이 남아 있다)
-const ask = inc => {   // 고른 모니터(없으면 전체)의 갱신을 요청한다. inc = 바뀐 부분만
-  const cv = canvas(); if (!connected || !cv) return;
-  const r = region() || {x: 0, y: 0, w: cv.width, h: cv.height}; fbur(rfb._sock, inc, r.x, r.y, r.w, r.h);
-};
-const nudge = () => ask(true), refreshRegion = () => ask(false);
-
+let rx = 0;   // 받은 바이트 (연결 상태 표시용)
 // 화면:조작부 비율. 듀오 안쪽 화면은 접힌 선(절반)에 맞추고, 좁은 화면은 접힌 선이 없으므로 맥 화면 한 장이 들어갈 만큼만 위에 준다.
 const narrow = () => innerWidth < 500;
 let flat = false, safeTop = 0;
@@ -249,13 +229,12 @@ function keyDown(el) {
     if (r.erase) tapKey(K.del);
     for (const c of r.text) tapKey(0x01000000 + c.codePointAt(0));   // 유니코드 keysym
     if (sh) out(K.shift, true);
-    nudge(); keyT = performance.now();
     return dbg('한글 ' + r.text);
   }
   H = EMPTY();   // 다른 키를 누르면 조합이 끝난다. ponytail: 조합 중 ⌫는 자모 단위가 아니라 글자 통째로 지운다
   if (ch && latched.has(K.shift)) sym = (SHIFTED[ch] || ch.toUpperCase()).charCodeAt(0);
   else if (ch && NEEDSHIFT.has(ch)) { el._wrap = true; out(K.shift, true); }   // 아이폰식 자판의 기호 키(! @ { …)는 ⇧를 함께 눌러 보낸다
-  el._sym = sym; out(sym, true); nudge(); keyT = performance.now(); dbg('키 ' + sym.toString(16));
+  el._sym = sym; out(sym, true); dbg('키 ' + sym.toString(16));
   clearTimeout(repeat);
   repeat = setTimeout(function again() { out(sym, true); repeat = setTimeout(again, REPEAT_MS); }, REPEAT_DELAY);
 }
@@ -309,7 +288,7 @@ const canvas = () => $('screen').querySelector('canvas');
 function ptr() {
   const cv = canvas(); if (!connected || !cv) return;
   clampPt(cv);
-  RFB.messages.pointerEvent(rfb._sock, cx | 0, cy | 0, mask);   // noVNC 공개 API에는 포인터 전송이 없다
+  rfb._sendMouse(cx | 0, cy | 0, mask);   // noVNC 공개 API에는 포인터 전송이 없다. 버튼은 1 = 왼쪽, 4 = 오른쪽 (맥 순서로는 패치가 바꿔 준다)
   layout();   // 세로로 긴 모니터는 커서를 따라 위아래로 움직인다
   dotAt(cv); dbg();
 }
@@ -318,13 +297,17 @@ let sent = 0;
 function dbg(note = '') {
   if (!q.has('debug')) return;
   const cv = canvas(); sent++;
-  $('dbg').textContent = `연결 ${connected ? 'O' : 'X'} · 모니터 ${sel}/${displays.length} · 커서 ${cv ? Math.round(cx / cv.width * 100) + ',' + Math.round(cy / cv.height * 100) : '-'}% · 화면 ${cv ? cv.width + '×' + cv.height : '-'} · 손가락 ${pts.size} · 버튼 ${mask} · 전송 ${sent} ${note}`;
+  $('dbg').textContent = `연결 ${connected ? 'O' : 'X'} · 모니터 ${sel}/${mons.length} · 커서 ${cv ? Math.round(cx / cv.width * 100) + ',' + Math.round(cy / cv.height * 100) : '-'}% · 화면 ${cv ? cv.width + '×' + cv.height : '-'} · 손가락 ${pts.size} · 버튼 ${mask} · 전송 ${sent} ${note}`;
 }
-// 흰 점 = 맥 커서 위치. 화면 공유는 커서를 화면 그림에 넣어 보내지 않으므로 직접 그린다.
+// 맥 커서: 맥이 커서 모양을 보내 주면 그 그림을 우리 좌표에 그린다 (noVNC의 커서 그리기는 터치 기기에서만 동작한다).
+// 모양을 아직 못 받았거나 터치 기기가 아니면 흰 점으로 대신한다.
+const touch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+let hasCur = false, moveCur = () => {};
 function dotAt(cv) {
   const r = cv.getBoundingClientRect(), S = $('screen').getBoundingClientRect(), dot = $('cursor');
-  const x = r.left + cx / cv.width * r.width, y = r.top + cy / cv.height * r.height;
-  dot.style.display = y >= S.top && y <= S.bottom && x >= S.left && x <= S.right ? 'block' : 'none';
+  const x = r.left + cx / cv.width * r.width, y = r.top + cy / cv.height * r.height, real = hasCur && touch;
+  if (real) moveCur(x, y);
+  dot.style.display = !real && y >= S.top && y <= S.bottom && x >= S.left && x <= S.right ? 'block' : 'none';
   dot.style.left = x + 'px'; dot.style.top = y + 'px';
 }
 // 화면을 직접 터치하면 맥 커서가 그 자리로 가므로 흰 점도 따라간다
@@ -334,17 +317,14 @@ for (const t of ['pointerdown', 'pointermove']) $('screen').addEventListener(t, 
   cx = (e.clientX - r.left) / r.width * cv.width; cy = (e.clientY - r.top) / r.height * cv.height;
   clampPt(cv); dotAt(cv);
 }, true);
-// 커서를 모니터 안에만 둔다: 고른 모니터가 있으면 그 안, 전체 보기면 가장 가까운 모니터 (모니터 사이 빈 영역 금지)
-function clampPt(cv) {
-  cx = Math.max(0, Math.min(cv.width - 1, cx)); cy = Math.max(0, Math.min(cv.height - 1, cy));
-  const ds = displays[sel - 1] ? [displays[sel - 1]] : displays, fx = cx / cv.width, fy = cy / cv.height, e = 1e-4;
-  let best, bd = Infinity;
-  for (const d of ds) {
-    const x = Math.max(d.x, Math.min(d.x + d.w - e, fx)), y = Math.max(d.y, Math.min(d.y + d.h - e, fy));
-    const dist = (x - fx) ** 2 + (y - fy) ** 2;
-    if (dist < bd) { bd = dist; best = [x, y]; }
-  }
-  if (best) { cx = best[0] * cv.width; cy = best[1] * cv.height; }
+// ponytail: 전체 보기에서는 모니터 사이 빈 영역에도 커서가 갈 수 있다. 거슬리면 mons의 위치로 막는다
+function clampPt(cv) { cx = Math.max(0, Math.min(cv.width - 1, cx)); cy = Math.max(0, Math.min(cv.height - 1, cy)); }
+// 스크롤 한 칸. 맥은 버튼 방식 스크롤을 받지 않아 패치의 휠 처리에 맡긴다 (45 = 한 줄)
+function wheel(dy) {
+  const cv = canvas(); if (!connected || !cv) return;
+  const r = cv.getBoundingClientRect();
+  rfb._handleWheel({clientX: r.left + cx / cv.width * r.width, clientY: r.top + cy / cv.height * r.height,
+                    deltaX: 0, deltaY: dy, deltaMode: 0, stopPropagation() {}, preventDefault() {}});
 }
 const click = b => { mask = b; ptr(); mask = 0; ptr(); };
 const pad = $('pad');
@@ -363,11 +343,11 @@ pad.addEventListener('pointermove', e => {
   moved += Math.abs(dx) + Math.abs(dy);
   if (pts.size === 1) {
     const cv = canvas(); if (!cv) return;
-    const k = (displays[sel - 1]?.w || 1) * cv.width / pad.clientWidth * 0.7 * SPEED;   // 보이는 영역 기준 속도
+    const k = cv.width / pad.clientWidth * 0.7 * SPEED;   // 보이는 화면 기준 속도
     cx += dx * k; cy += dy * k; ptr();
   } else {
     scrollAcc += dy / pts.size;
-    while (Math.abs(scrollAcc) > 12) { click(scrollAcc > 0 ? 8 : 16); scrollAcc -= Math.sign(scrollAcc) * 12; }  // 자연 스크롤
+    while (Math.abs(scrollAcc) > 12) { wheel(scrollAcc > 0 ? -45 : 45); scrollAcc -= Math.sign(scrollAcc) * 12; }  // 자연 스크롤
   }
 });
 for (const t of ['pointerup', 'pointercancel']) pad.addEventListener(t, e => {
@@ -378,8 +358,8 @@ for (const t of ['pointerup', 'pointercancel']) pad.addEventListener(t, e => {
 });
 
 // ---------- 모니터 선택 ----------
-// 맥에 모니터가 여러 대면 화면 공유는 전부를 한 장으로 보낸다. 그중 한 대만 골라 화면 영역에 꽉 차게 키운다.
-let displays = [], sel = 0;   // sel: 0 = 전체, 1.. = 왼쪽부터 n번째 모니터
+// 맥이 모니터 목록을 알려 주고(arddisplayinfo), 고른 모니터의 화면만 보내 준다. 전체를 고르면 모두를 한 장으로 보낸다.
+let mons = [], sel = 0;   // mons = 맥의 모니터들(왼쪽부터), sel: 0 = 전체, 1.. = n번째
 try { sel = +localStorage.getItem('mon') || 0; } catch {}
 let panX = 0, panY = 0, zoom = 1;
 // 넘치는 방향은 커서가 가장자리 20% 안쪽에 머물도록 민다. lo..hi = 밀 수 있는 범위
@@ -390,12 +370,11 @@ const follow = (pan, cur, S, lo, hi) => {
 };
 function layout() {
   const v = $('view'), cv = canvas(); if (!cv) { v.style.cssText = ''; return; }
-  const d = displays[sel - 1] || {x: 0, y: 0, w: 1, h: 1};
   const S = $('screen'), Sw = S.clientWidth, Sh = S.clientHeight, ar = cv.height / cv.width;
-  const fit = displays[sel - 1] ? Sw / d.w : Math.min(Sw, Sh / ar);   // 모니터는 너비 맞춤, 전체는 통째로 보이게
-  const Fw = fit * zoom, Fh = Fw * ar, rw = d.w * Fw, rh = d.h * Fh;
-  panX = rw <= Sw ? (Sw - rw) / 2 - d.x * Fw : follow(panX, cx / cv.width * Fw, Sw, Sw - (d.x + d.w) * Fw, -d.x * Fw);
-  panY = rh <= Sh ? Math.min(topPad(), Sh - rh) - d.y * Fh : follow(panY, cy / cv.height * Fh, Sh, Sh - (d.y + d.h) * Fh, -d.y * Fh);   // 남으면 위쪽에 붙인다 (접힌 선 쪽을 비운다)
+  const fit = sel ? Sw : Math.min(Sw, Sh / ar);   // 모니터 하나는 너비 맞춤(세로로 길면 커서를 따라 움직인다), 전체는 통째로 보이게
+  const Fw = fit * zoom, Fh = Fw * ar;
+  panX = Fw <= Sw ? (Sw - Fw) / 2 : follow(panX, cx / cv.width * Fw, Sw, Sw - Fw, 0);
+  panY = Fh <= Sh ? Math.min(topPad(), Sh - Fh) : follow(panY, cy / cv.height * Fh, Sh, Sh - Fh, 0);   // 남으면 위쪽에 붙인다 (접힌 선 쪽을 비운다)
   v.style.cssText = `width:${Fw}px;height:${Fh}px;left:${panX}px;top:${panY}px`;
 }
 const ZOOMS = [1, 1.5, 2, 3];
@@ -404,54 +383,40 @@ const zoomBy = n => {
   const cv = canvas(); if (cv) { layout(); dotAt(cv); }
 };
 $('zo').onpointerdown = () => zoomBy(-1); $('zi').onpointerdown = () => zoomBy(1);
-// 연결 상태: 5초마다 서버 왕복 시간을 잰다. 모니터 수가 바뀌었으면 버튼도 다시 만든다.
-let statT = performance.now();
-function perfTick() {   // 지난 측정 뒤로의 초당 수신량, 초당 화면 갱신 횟수, 키를 누른 뒤 다음 갱신까지 걸린 시간(중앙값)
-  const dt = (performance.now() - statT) / 1000; statT = performance.now();
-  const out = {kbps: Math.round(rx / 1024 / dt), fbu: +(fbus / dt).toFixed(1), keys: echoes.length,
-               echo: echoes.length ? Math.round(echoes.sort((a, b) => a - b)[echoes.length >> 1]) : null};
-  rx = fbus = 0; echoes.length = 0; return out;
+function pick(i) {
+  sel = !mons.length || i <= mons.length ? i : 0;   // 목록을 받기 전에는 기억해 둔 번호를 그대로 둔다
+  try { localStorage.setItem('mon', sel); } catch {}
+  if (rfb && connected && mons.length) rfb.ardSelectedDisplay = sel ? mons[sel - 1].id : null;   // 맥이 새 크기의 화면을 보내고 arddisplayinfo로 알려 준다
+  const mon = $('mon'); mon.textContent = '';
+  if (mons.length > 1) ['전체', ...mons.map((_, n) => '' + (n + 1))].forEach((t, n) => {
+    const b = document.createElement('div'); b.className = 'key' + (n === sel ? ' on' : ''); b.textContent = t;
+    b.onpointerdown = () => pick(n); mon.append(b);
+  });
+  layout();
 }
-async function ping() {
+// 연결 상태와 새 버전 확인 (5초마다): 서버 왕복 시간과 초당 수신량을 띠에 보여 준다.
+// 홈 화면 앱에는 새로고침 버튼이 없으므로, 서버의 index.html이 바뀌면 스스로 다시 연다. 띠에 버전(수정 시각)도 보여 준다.
+let build, statT = performance.now();
+async function tick() {
   const net = $('net'), t = performance.now();
   try {
-    const d = await (await fetch('displays.json', {cache: 'no-store'})).json();
-    const ms = Math.round(performance.now() - t), p = perfTick();
-    net.textContent = connected ? `● ${ms}ms · ${p.kbps}kB/s` : '● 맥 연결 안 됨';
-    if (connected && q.has('debug')) report({perf: 1, region: !!region(), sel, ms, ...p});
-    net.className = connected ? 'ok' : '';
-    if (d.length !== displays.length) pick(sel);
-  } catch { net.textContent = '● 서버 끊김'; net.className = ''; }
-}
-// 새 버전 자동 반영: 홈 화면 앱에는 새로고침 버튼이 없으므로, 서버의 index.html이 바뀌면 스스로 다시 연다. 띠에 버전(수정 시각)을 보여 준다.
-let build;
-async function checkBuild() {
-  try {
     const m = (await fetch('index.html', {method: 'HEAD', cache: 'no-store'})).headers.get('last-modified');
+    const ms = Math.round(performance.now() - t), kbps = Math.round(rx / 1024 / ((performance.now() - statT) / 1000));
+    rx = 0; statT = performance.now();
+    net.textContent = connected ? `● ${ms}ms · ${kbps}kB/s` : '● 맥 연결 안 됨'; net.className = connected ? 'ok' : '';
     if (build && m && m !== build) return location.reload();
     build = m; $('ver').textContent = new Date(m).toTimeString().slice(0, 5);
-  } catch {}
+  } catch { net.textContent = '● 서버 끊김'; net.className = ''; }
 }
-setInterval(() => { if (!document.hidden) { ping(); checkBuild(); } }, 5000); checkBuild();
-// 진단 보고 (?debug 일 때만): 기기의 화면 수치를 맥의 diag.log에 남긴다. 값은 요청 주소에 실려 간다.
-const report = o => fetch('displays.json?diag=' + encodeURIComponent(JSON.stringify(o)), {cache: 'no-store'}).catch(() => {});
+setInterval(() => document.hidden || tick(), 5000); tick();
+// 진단 보고: 맥의 diag.log에 남긴다 (값은 요청 주소에 실려 간다). 오류는 항상, 기기의 화면 수치는 ?debug 일 때만 보낸다. 입력한 글과 암호는 보내지 않는다.
+const report = o => fetch('manifest.json?diag=' + encodeURIComponent(JSON.stringify(o)), {cache: 'no-store'}).catch(() => {});
+addEventListener('error', e => report({err: e.message, at: (e.filename || '').split('/').pop() + ':' + e.lineno}));
+addEventListener('unhandledrejection', e => report({err: '' + (e.reason?.message || e.reason)}));
 const metrics = () => ({sa: !!navigator.standalone, ih: innerHeight, iw: innerWidth, sh: screen.height, sw: screen.width, vvh: visualViewport?.height,
   vvt: visualViewport?.offsetTop, ch: document.documentElement.clientHeight, st: inset('top'), sb: inset('bottom'),
   H: getComputedStyle(document.documentElement).getPropertyValue('--H'), deck: $('deck').getBoundingClientRect().bottom});
 if (q.has('debug')) setTimeout(() => report(metrics()), 1500);
-async function pick(i) {
-  try { displays = await (await fetch('displays.json', {cache: 'no-store'})).json(); } catch { displays = []; }
-  sel = i <= displays.length ? i : 0;
-  try { localStorage.setItem('mon', sel); } catch {}
-  const mon = $('mon'); mon.textContent = '';
-  if (displays.length > 1) ['전체', ...displays.map((_, n) => '' + (n + 1))].forEach((t, n) => {
-    const b = document.createElement('div'); b.className = 'key' + (n === sel ? ' on' : ''); b.textContent = t;
-    b.onpointerdown = () => pick(n); mon.append(b);
-  });
-  layout(); refreshRegion();
-  const d = displays[sel - 1], cv = canvas();
-  if (d && cv) { cx = (d.x + d.w / 2) * cv.width; cy = (d.y + d.h / 2) * cv.height; ptr(); }   // 커서를 그 모니터 가운데로
-}
 
 // ---------- 자세: 반접힘(위 화면 + 아래 키보드) ↔ 펼침(화면 전체) ----------
 // 펼친 자세에서는 화면을 직접 터치해 조작한다 (탭 = 클릭, 길게 누르기 = 우클릭, 두 손가락 끌기 = 스크롤: noVNC 기본 동작).
@@ -475,11 +440,16 @@ async function typeText(text) {
   for (const c of text.replace(/\r\n?/g, '\n')) { tapKey(keysymOf(c)); if (++n % 20 === 0) await new Promise(r => setTimeout(r, 15)); }   // 한꺼번에 몰아 보내지 않는다
 }
 $('pasteb').onpointerdown = e => { e.preventDefault(); $('paste').style.display = 'flex'; $('ptext').focus(); };
-// 보안 주소(https)에서는 클립보드를 단추 한 번으로 가져올 수 있다 (아이폰이 '붙여넣기' 허용을 한 번 묻는다)
+// 보안 주소(https)에서는 클립보드를 단추 한 번으로 가져올 수 있다 (아이폰이 '붙여넣기' 허용을 한 번 묻는다).
+// 가져온 글은 맥의 클립보드에도 넣어 두므로, 맥에서 ⌘V 로 붙일 수도 있다.
 if (navigator.clipboard?.readText) {
   $('pclip').style.display = '';
-  $('pclip').onclick = async () => { try { $('ptext').value += await navigator.clipboard.readText(); } catch {} };
+  $('pclip').onclick = async () => { try { const t = await navigator.clipboard.readText(); $('ptext').value += t; rfb?.clipboardPasteFrom(t); } catch {} };
 }
+// 맥에서 복사한 글: 맥이 클립보드가 바뀔 때마다 보내 준다. 단추를 누르면 입력칸에 보여 주고 아이폰 클립보드에도 넣는다
+// (아이폰은 단추를 누른 순간에만 클립보드 쓰기를 허용한다).
+let macClip = '';
+$('pmac').onclick = () => { $('ptext').value = macClip; navigator.clipboard?.writeText(macClip).catch(() => {}); };
 // 바로 치기: 입력칸의 내용이 바뀔 때마다 그 차이만큼 맥에 친다 (앞에서부터 같은 부분은 두고, 달라진 뒤쪽을 ⌫로 지우고 새로 친다).
 // 아이폰 키보드의 받아쓰기는 말하는 도중 앞 글자를 고쳐 쓰기도 하는데, 이 방식이면 그 수정도 맥에 그대로 반영된다.
 // 맥의 커서가 방금 친 글 끝에 있다고 가정한다. 맥에서 커서를 옮겼다면 입력칸을 닫았다 다시 연다.
@@ -503,43 +473,58 @@ $('paste').addEventListener('submit', e => {
 });
 
 // ---------- 연결 ----------
-// 암호 기억 (https 주소에서만): 로그인에 성공한 VNC 암호를 이 앱의 저장소에 평문으로 둔다. 아이폰 잠금이 유일한 보호다.
+// 맥 계정 이름과 맥 로그인 암호로 들어간다 (Apple 방식 로그인이라야 압축·커서·클립보드 기능이 열린다). 암호는 맥으로 보내기 전에 암호화된다.
+// 암호 기억은 로그인 창에서 켰을 때만, https 주소에서만: 이 앱의 저장소에 평문으로 둔다. 아이폰 잠금이 유일한 보호다.
 // 암호가 틀리게 되면 지운다. 직접 지우려면 홈 화면 아이콘을 삭제하면 저장소도 함께 지워진다.
-// (아이폰의 암호 저장 제안은 형식 지정·https·폼 실제 제출을 다 해 봐도 뜨지 않아서 이 방식을 쓴다.)
-const pwStore = {
-  get: () => { try { return isSecureContext && localStorage.getItem('vncpw') || ''; } catch { return ''; } },
-  set: v => { try { if (isSecureContext) v ? localStorage.setItem('vncpw', v) : localStorage.removeItem('vncpw'); } catch {} },
+const ls = {
+  get: k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } },
+  set: (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch {} },
 };
-let creds = pwStore.get() ? {password: pwStore.get()} : {};
+ls.set('vncpw', '');   // 예전 방식(화면 공유 전용 암호)으로 저장해 둔 것을 지운다
+let creds = isSecureContext && ls.get('macpw') ? {username: ls.get('macuser'), password: ls.get('macpw')} : {};
 const status = s => $('status').textContent = s;
 function connect() {
   status('맥에 연결 중…');
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   rfb = new RFB($('view'), `${proto}://${location.host}/websockify`, {credentials: creds});
   rfb.scaleViewport = true; rfb.background = '#000';
-  // VNC 암호 방식(2번)만 쓴다. 맥 계정 방식(30번)은 http:// 주소에서 브라우저가 막고, 써 봐도 잠금 창을 피하지 못했다.
-  rfb._isSupportedSecurityType = t => t === 2;
+  rfb._ardVirtualLogin = 0;            // 항상 지금 맥에 떠 있는 화면을 본다 (가상 화면을 고르면 잠금 창이 나온다)
+  rfb._ardAutoSelectDisplay = false;   // 모니터는 여기서 고른다
+  // 커서 그림은 우리 좌표(dotAt)로만 옮긴다. noVNC와 패치가 스스로 옮기는 것은 터치 위치·화면 좌표 기준이라 트랙패드와 맞지 않는다.
+  const cur = rfb._cursor, uc = rfb._updateCursor.bind(rfb);
+  moveCur = cur.move.bind(cur); cur.move = () => {}; hasCur = false;
+  rfb._updateCursor = (rgba, hx, hy, w, h) => { hasCur = w > 1; uc(rgba, hx, hy, w, h); const cv = canvas(); if (cv) dotAt(cv); };
   let badPass = false;
-  rfb.addEventListener('connect', () => { connected = true; retryMs = 1000; status(''); pick(sel); keepAwake(); pwStore.set(creds.password);
+  rfb.addEventListener('connect', () => { connected = true; retryMs = 1000; status(''); layout(); keepAwake();
+    ls.set('macuser', creds.username); ls.set('macpw', isSecureContext && ls.get('keep') ? creds.password : '');
     rfb._sock._websocket?.addEventListener('message', e => rx += e.data.byteLength || 0);
   });
+  rfb.addEventListener('arddisplayinfo', e => {   // 모니터 목록이나 화면 크기가 바뀌었다
+    mons = [...(e.detail.displays || [])].sort((a, b) => (a.x || 0) - (b.x || 0));
+    const want = sel && mons[sel - 1] ? mons[sel - 1].id : null;
+    if (rfb.ardSelectedDisplay !== want) return pick(want === null ? 0 : sel);   // 기억해 둔 모니터로 (맥이 다시 알려 준다)
+    pick(sel); const cv = canvas(); if (cv) { clampPt(cv); dotAt(cv); }
+  });
+  rfb.addEventListener('clipboard', e => macClip = e.detail.text);
   rfb.addEventListener('disconnect', () => {
-    connected = false; rfb = null; $('cursor').style.display = 'none'; $('creds').style.display = 'none';
-    if (badPass) return status('암호가 맞지 않습니다. 여기를 누르면 다시 시도합니다.');
+    connected = false; rfb = null; hasCur = false; $('cursor').style.display = 'none'; $('creds').style.display = 'none';
+    if (badPass) return status('계정 이름이나 암호가 맞지 않습니다. 여기를 누르면 다시 시도합니다.');
     // 끊기면 스스로 다시 붙는다 (1초부터 10초까지 간격을 늘려 가며). 암호는 앱이 떠 있는 동안 메모리에 있으므로 다시 묻지 않는다.
     status('연결이 끊겼습니다. 다시 연결하는 중… (맥의 화면 공유가 꺼져 있으면 켜 주세요. 여기를 누르면 바로 시도합니다)');
     clearTimeout(retryTimer); retryTimer = setTimeout(reconnect, retryMs); retryMs = Math.min(retryMs * 2, 10000);
   });
-  rfb.addEventListener('securityfailure', () => { creds = {}; pwStore.set(''); badPass = true; });
+  rfb.addEventListener('securityfailure', () => { creds = {}; ls.set('macpw', ''); badPass = true; });
   rfb.addEventListener('credentialsrequired', () => {
     status('');
-    $('creds').style.display = 'flex'; $('pass').focus();
+    $('user').value = ls.get('macuser'); $('keep').checked = !!ls.get('keep');
+    $('creds').style.display = 'flex'; $($('user').value ? 'pass' : 'user').focus();
   });
 }
 $('creds').addEventListener('submit', e => {
   e.preventDefault();
-  creds = {password: $('pass').value};
-  $('pass').value = ''; $('pass').blur(); $('creds').style.display = 'none';
+  creds = {username: $('user').value.trim(), password: $('pass').value};
+  ls.set('keep', $('keep').checked ? '1' : '');
+  $('pass').value = ''; $('pass').blur(); $('user').blur(); $('creds').style.display = 'none';
   status('로그인 중…');
   rfb?.sendCredentials(creds);
 });
@@ -584,31 +569,29 @@ if (q.has('selftest')) {
     kbMode = 'mac'; showKb('abc');
   }
   clearTimeout(repeat);
-  // 모니터 확대: 가짜 화면(4080×2154)에서 가운데 모니터를 고르면 그 영역이 화면 칸 안에 꽉 차야 한다
-  const fake = document.createElement('canvas'); fake.width = 4080; fake.height = 2154;
-  fake.style.cssText = 'width:100%;height:100%'; $('view').append(fake);
-  displays = [{x:0,y:.09,w:.2647,h:.8914}, {x:.2647,y:0,w:.4706,h:.5014}, {x:.7353,y:.1086,w:.2647,h:.8914}];
+  // 화면 배치: 가짜 화면을 붙여 놓고, 모니터 하나(가로·세로)와 전체 보기가 화면 칸 안에 제대로 놓이는지 본다
+  const fake = document.createElement('canvas'); fake.style.cssText = 'width:100%;height:100%'; $('view').append(fake);
+  const size = (w, h) => { fake.width = w; fake.height = h; };
   const inS = y => { const S = $('screen').getBoundingClientRect(); return y >= S.top - 1 && y <= S.bottom + 1; };
   const vy = f => { const v = $('view').getBoundingClientRect(); return v.top + f * v.height; };
-  sel = 2; layout();                                   // 가로 모니터: 통째로 보인다
-  res.push(inS(vy(displays[1].y)) && inS(vy(displays[1].y + displays[1].h)) &&
-           Math.abs(displays[1].w * $('view').getBoundingClientRect().width - $('screen').clientWidth) < 2);
-  sel = 3;                                             // 세로 모니터: 커서가 맨 위·맨 아래에 있어도 보인다
-  for (const f of [.11, .99]) { cy = f * fake.height; clampPt(fake); layout(); res.push(inS(vy(cy / fake.height))); }
-  sel = 2; zoom = 2; cx = (displays[1].x + displays[1].w - .01) * fake.width; cy = (displays[1].y + displays[1].h - .01) * fake.height;
-  layout();                                            // 2배 확대: 모니터 오른쪽 아래 구석의 커서도 보인다
+  const vw = () => $('view').getBoundingClientRect().width, Sw = $('screen').clientWidth;
+  sel = 1; size(1920, 1080); layout();                 // 가로 모니터: 너비에 꽉 차고 통째로 보인다
+  res.push(inS(vy(0)) && inS(vy(1)) && Math.abs(vw() - Sw) < 2);
+  size(1080, 1920);                                    // 세로 모니터: 커서가 맨 위·맨 아래에 있어도 보인다
+  for (const f of [.01, .99]) { cy = f * fake.height; clampPt(fake); layout(); res.push(inS(vy(cy / fake.height))); }
+  size(1920, 1080); zoom = 2; cx = .99 * fake.width; cy = .99 * fake.height; layout();   // 2배 확대: 오른쪽 아래 구석의 커서도 보인다
   { const v = $('view').getBoundingClientRect(), S = $('screen').getBoundingClientRect(), x = v.left + cx / fake.width * v.width;
-    res.push(x >= S.left && x <= S.right && inS(vy(cy / fake.height)) && v.width > 2 * S.width); }
-  zoom = 1;
-  { // 보는 모니터만 요청: 모니터 2를 고르면 증분 요청의 범위가 그 모니터로 바뀌고, 전체 보기면 그대로다
-    const sent = [], sock = {sQpush8: v => sent.push(v), sQpush16: v => sent.push(v), flush() {}};
-    sel = 2; RFB.messages.fbUpdateRequest(sock, true, 0, 0, 4080, 2154); const a = sent.splice(0).join();
-    sel = 0; RFB.messages.fbUpdateRequest(sock, true, 0, 0, 4080, 2154); const b = sent.splice(0).join();
-    res.push(a === '3,1,1079,0,1921,1081' && b === '3,1,0,0,4080,2154');
+    res.push(x >= S.left && x <= S.right && inS(vy(cy / fake.height)) && v.width > 2 * S.width - 2); }
+  zoom = 1; sel = 0; size(4080, 2154); layout();       // 전체 보기: 모니터 전부가 통째로 보인다
+  res.push(inS(vy(0)) && inS(vy(1)) && vw() <= Sw + 1);
+  cx = -5; cy = 1e6; clampPt(fake);                    // 커서는 화면 밖으로 나가지 않는다
+  res.push(cx === 0 && cy === fake.height - 1);
+  { // 스크롤과 클릭은 패치의 함수로 나간다: 오른쪽 클릭 = 버튼 4, 손가락을 내리면(자연 스크롤) 휠은 위로
+    const calls = []; rfb = {_sendMouse: (x, y, m) => calls.push('m' + m), _handleWheel: e => calls.push('w' + e.deltaY)}; connected = true;
+    click(4); wheel(-45); connected = false; rfb = null;
+    res.push(calls.join() === 'm4,m0,w-45');
   }
-  sel = 0; cx = .45 * fake.width; cy = .9 * fake.height; clampPt(fake);   // 빈 영역 → 가장 가까운 모니터 안으로
-  res.push(displays.some(d => cx / fake.width >= d.x && cx / fake.width < d.x + d.w && cy / fake.height >= d.y && cy / fake.height < d.y + d.h));
-  layout(); fake.remove();
+  fake.remove(); layout();
   status('자체 점검: ' + (res.every(Boolean) ? '통과 ' : '실패 ') + res.map(r => r ? '✓' : '✗').join(''));
   (async () => {   // 바로 치기: 입력칸이 '가' → '간' 으로 바뀌면 가 를 치고, 지우고, 간 을 친다 (순서대로)
     $('plive').checked = true; liveSent = []; log.length = 0;
@@ -620,7 +603,7 @@ if (q.has('selftest')) {
 } else if (q.has('demo')) {   // 맥 없이 트랙패드·모니터 선택을 시험: 가짜 화면을 붙이고 전송은 버린다
   const fake = document.createElement('canvas'); fake.width = 4080; fake.height = 2154;
   fake.style.cssText = 'width:100%;height:100%;background:linear-gradient(90deg,#733,#373,#337)'; $('view').append(fake);
-  rfb = {_sock: {sQpush8() {}, sQpush16() {}, flush() {}}, sendKey() {}}; connected = true; pick(sel);
+  rfb = {_sendMouse() {}, _handleWheel() {}, sendKey() {}}; connected = true; mons = [{id: 1}, {id: 2}, {id: 3}]; pick(sel);
 } else connect();
 </script>
 </body>
