@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.json">
 <title>Duo Mac</title>
 <style>
-/* 조정값: 주소 뒤에 ?split=52&speed=1.2&top=30 처럼 붙여 바꾼다. split = 접힌 선 위치(%), speed = 트랙패드 속도, top = 맥 화면 위쪽 여백(px) */
+/* 조정값: 주소 뒤에 ?split=52&speed=1.2&top=30&yoff=5 처럼 붙여 바꾼다. split = 접힌 선 위치(%), speed = 트랙패드 속도, top = 맥 화면 위쪽 여백(px), yoff = 키 판정 위치 보정(px) */
 :root{--H:100vh;--sf:.5;--sp:calc(var(--H) * var(--sf));--crease:14px;--corner:44px}
 html,body{margin:0;height:var(--H);background:#000;color:#ddd;font:14px -apple-system,sans-serif;overflow:hidden;
   overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
@@ -19,6 +19,8 @@ html,body{margin:0;height:var(--H);background:#000;color:#ddd;font:14px -apple-s
 /* 시계 줄 영역: iOS가 터치를 넘겨주지 않으므로 보기만 하는 연결 상태를 둔다. 누르는 버튼(모니터·확대)은 키보드 위 줄(#tools)에 둔다 */
 #info{position:fixed;top:calc(env(safe-area-inset-top) * .3);left:max(env(safe-area-inset-left),44px);z-index:5;display:flex;gap:6px;align-items:baseline;pointer-events:none;text-shadow:0 0 3px #000,0 0 3px #000}
 #net{font-size:12px;color:#f55}#net.ok{color:#3d6}
+#ver{font-size:10px;color:#888}
+#dbg{position:fixed;top:env(safe-area-inset-top);left:0;z-index:8;font-size:11px;background:#000a;color:#0f0;pointer-events:none}
 #tools{flex:0 0 30px;display:flex;gap:4px}
 #mon{flex:4;display:flex;gap:4px}
 #deck{position:fixed;top:var(--sp);left:0;right:0;height:calc(var(--H) - var(--sp));display:flex;flex-direction:column;gap:6px;box-sizing:border-box;
@@ -56,19 +58,20 @@ body.flat #unflat{display:flex}
 #paste{position:fixed;top:calc(env(safe-area-inset-top) + 8px);left:50%;transform:translateX(-50%);z-index:7;background:#2c2c2e;padding:12px;border-radius:12px;display:none;flex-direction:column;gap:8px;width:min(86%,420px)}
 #paste textarea{font-size:16px;height:96px;border-radius:8px;border:0;padding:8px;-webkit-user-select:text;user-select:text;touch-action:auto}
 #paste div{display:flex;gap:8px}#paste button{flex:1;font-size:16px;padding:8px;border-radius:8px;border:0}
+#paste label{font-size:14px;display:flex;gap:8px;align-items:center}#plive{width:20px;height:20px}
 </style>
 </head>
 <body>
 <div id="screen"><div id="view"></div></div>
-<div id="info"><div id="net">●</div><div id="ver" style="font-size:10px;color:#888"></div></div>
+<div id="info"><div id="net">●</div><div id="ver"></div></div>
 <div id="cursor"></div>
 <div id="pop"></div>
-<div id="dbg" style="position:fixed;top:env(safe-area-inset-top);left:0;z-index:8;font-size:11px;background:#000a;color:#0f0;pointer-events:none"></div>
+<div id="dbg"></div>
 <div id="status"></div>
 <div class="key" id="unflat">⌨︎</div>
 <form id="paste">
   <textarea id="ptext" placeholder="여기에 붙여넣거나 입력한 뒤 보내기를 누르세요"></textarea>
-  <label style="font-size:14px;display:flex;gap:8px;align-items:center"><input type="checkbox" id="plive" style="width:20px;height:20px"> 입력하는 대로 바로 맥에 치기 (받아쓰기용)</label>
+  <label><input type="checkbox" id="plive"> 입력하는 대로 바로 맥에 치기 (받아쓰기용)</label>
   <button type="button" id="pclip" style="display:none">클립보드에서 가져오기</button>
   <div><button type="button" id="pclose">닫기</button><button>맥으로 보내기</button></div>
 </form>
@@ -80,6 +83,9 @@ body.flat #unflat{display:flex}
 
 <script type="module">
 import RFB from './novnc/core/rfb.js';
+
+const $ = id => document.getElementById(id);
+const q = new URLSearchParams(location.search);   // 주소 뒤 조정값: split speed top yoff / 시험용: debug selftest demo (README 참고)
 
 // ---------- 보는 모니터만 받아 오기 ----------
 // 맥은 모니터 전부를 한 장(예: 4080×2154)으로 보낸다. 한 대만 보고 있으면 나머지 모니터의 변화는 받을 필요가 없다.
@@ -98,30 +104,25 @@ RFB.messages.fbUpdateRequest = (sock, inc, x, y, w, h) => {
 };
 // 키를 누른 직후 갱신 요청을 하나 더 보낸다. noVNC는 화면을 다 받은 뒤에야 다음 요청을 보내므로, 그 사이(왕복 한 번)에
 // 찍힌 글자는 다음 요청이 맥에 닿을 때까지 기다린다. 요청을 미리 걸어 두면 맥이 글자가 찍히는 즉시 보낼 수 있다.
-const nudge = () => {
-  const cv = canvas(); if (!connected || !cv) return;
-  const r = region() || {x: 0, y: 0, w: cv.width, h: cv.height}; fbur(rfb._sock, true, r.x, r.y, r.w, r.h);
-};
 // 모니터를 바꾸면 새로 보이는 영역을 통째로 다시 받는다 (그동안 안 받아서 옛 그림이 남아 있다)
-const refreshRegion = () => {
+const ask = inc => {   // 고른 모니터(없으면 전체)의 갱신을 요청한다. inc = 바뀐 부분만
   const cv = canvas(); if (!connected || !cv) return;
-  const r = region() || {x: 0, y: 0, w: cv.width, h: cv.height}; fbur(rfb._sock, false, r.x, r.y, r.w, r.h);
+  const r = region() || {x: 0, y: 0, w: cv.width, h: cv.height}; fbur(rfb._sock, inc, r.x, r.y, r.w, r.h);
 };
+const nudge = () => ask(true), refreshRegion = () => ask(false);
 
-const $ = id => document.getElementById(id);
-const q = new URLSearchParams(location.search);
 // 화면:조작부 비율. 듀오 안쪽 화면은 접힌 선(절반)에 맞추고, 좁은 화면은 접힌 선이 없으므로 맥 화면 한 장이 들어갈 만큼만 위에 준다.
 const narrow = () => innerWidth < 500;
 let flat = false, safeTop = 0;
 const applySplit = () => document.documentElement.style.setProperty('--sf', flat ? 1 : q.get('split') ? q.get('split') / 100 : narrow() ? .45 : .5);
 // 높이는 %가 아니라 innerHeight(--H)로 잡는다. 홈 화면 앱에서 black-translucent를 쓰면 100%는 상태 줄만큼 짧게(951 → 869) 나와
 // 아래가 비고 키보드가 올라간다. (듀오에서 잰 값: innerHeight 951, clientHeight 869, screen.height 678 = 커버 화면이라 못 쓴다)
-const setH = () => {
-  document.documentElement.style.setProperty('--H', innerHeight + 'px'); applySplit();
-  const p = document.createElement('div'); p.style.cssText = 'position:fixed;visibility:hidden;padding-top:env(safe-area-inset-top)';
-  document.body.append(p); safeTop = parseFloat(getComputedStyle(p).paddingTop) || 0; p.remove();
+const inset = side => {   // 시계 줄·홈 막대가 차지하는 여백(px). CSS 값이라 요소를 하나 만들어 잰다
+  const p = document.createElement('div'); p.style.cssText = `position:fixed;visibility:hidden;padding-top:env(safe-area-inset-${side})`;
+  document.body.append(p); const v = parseFloat(getComputedStyle(p).paddingTop) || 0; p.remove(); return v;
 };
-setH(); addEventListener('resize', setH);
+const setH = () => { document.documentElement.style.setProperty('--H', innerHeight + 'px'); applySplit(); safeTop = inset('top'); };
+setH(); addEventListener('resize', () => { setH(); showKb(); layout(); });
 const topPad = () => q.has('top') ? +q.get('top') : narrow() ? safeTop : 20;   // 맥 화면 위쪽 여백. 좁은 화면은 시계 줄을 통째로 비운다
 const SPEED = +q.get('speed') || 1;          // 트랙패드 속도
 const REPEAT_DELAY = 400, REPEAT_MS = 50;    // 길게 누르기 반복 (macOS는 주입된 키를 스스로 반복하지 않는다)
@@ -129,7 +130,7 @@ const REPEAT_DELAY = 400, REPEAT_MS = 50;    // 길게 누르기 반복 (macOS�
 // ---------- 키보드 ----------
 // ponytail: ⌘=Super_L, ⌥=Alt_L 은 Apple 화면 공유의 통상 매핑. 실제 맥에서 뒤바뀌면 아래 두 값만 바꾼다.
 const K = {esc:0xff1b, tab:0xff09, del:0xff08, ret:0xff0d, shift:0xffe1, ctrl:0xffe3, opt:0xffe9, cmd:0xffeb,
-           caps:0xffe5, left:0xff51, up:0xff52, right:0xff53, down:0xff54};
+           left:0xff51, up:0xff52, right:0xff53, down:0xff54};
 const MODS = new Set([K.shift, K.ctrl, K.opt, K.cmd]);
 const SHIFTED = {'`':'~','1':'!','2':'@','3':'#','4':'$','5':'%','6':'^','7':'&','8':'*','9':'(','0':')','-':'_','=':'+',
                  '[':'{',']':'}','\\':'|',';':':',"'":'"',',':'<','.':'>','/':'?'};
@@ -183,7 +184,7 @@ $('kbt').onpointerdown = () => {
   try { localStorage.setItem('kb', kbMode); } catch {}
   showKb();
 };
-showKb(); addEventListener('resize', () => showKb());
+showKb();
 
 // ---------- 한글 (두벌식) ----------
 // 맥의 화면 공유는 받은 글자를 한글 입력기를 거치지 않고 그대로 넣는다. 그래서 여기서 조합해 완성된 글자를 보낸다:
@@ -422,7 +423,6 @@ async function ping() {
     if (d.length !== displays.length) pick(sel);
   } catch { net.textContent = '● 서버 끊김'; net.className = ''; }
 }
-setInterval(() => document.hidden || ping(), 5000);
 // 새 버전 자동 반영: 홈 화면 앱에는 새로고침 버튼이 없으므로, 서버의 index.html이 바뀌면 스스로 다시 연다. 띠에 버전(수정 시각)을 보여 준다.
 let build;
 async function checkBuild() {
@@ -432,17 +432,12 @@ async function checkBuild() {
     build = m; $('ver').textContent = new Date(m).toTimeString().slice(0, 5);
   } catch {}
 }
-setInterval(() => document.hidden || checkBuild(), 5000); checkBuild();
+setInterval(() => { if (!document.hidden) { ping(); checkBuild(); } }, 5000); checkBuild();
 // 진단 보고 (?debug 일 때만): 기기의 화면 수치를 맥의 diag.log에 남긴다. 값은 요청 주소에 실려 간다.
 const report = o => fetch('displays.json?diag=' + encodeURIComponent(JSON.stringify(o)), {cache: 'no-store'}).catch(() => {});
-const metrics = () => {
-  const probe = document.createElement('div');
-  probe.style.cssText = 'position:fixed;visibility:hidden;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)';
-  document.body.append(probe); const cs = getComputedStyle(probe), st = cs.paddingTop, sb = cs.paddingBottom; probe.remove();
-  return {sa: !!navigator.standalone, ih: innerHeight, iw: innerWidth, sh: screen.height, sw: screen.width, vvh: visualViewport?.height,
-          vvt: visualViewport?.offsetTop, ch: document.documentElement.clientHeight, st, sb,
-          H: getComputedStyle(document.documentElement).getPropertyValue('--H'), deck: $('deck').getBoundingClientRect().bottom};
-};
+const metrics = () => ({sa: !!navigator.standalone, ih: innerHeight, iw: innerWidth, sh: screen.height, sw: screen.width, vvh: visualViewport?.height,
+  vvt: visualViewport?.offsetTop, ch: document.documentElement.clientHeight, st: inset('top'), sb: inset('bottom'),
+  H: getComputedStyle(document.documentElement).getPropertyValue('--H'), deck: $('deck').getBoundingClientRect().bottom});
 if (q.has('debug')) setTimeout(() => report(metrics()), 1500);
 async function pick(i) {
   try { displays = await (await fetch('displays.json', {cache: 'no-store'})).json(); } catch { displays = []; }
@@ -457,7 +452,6 @@ async function pick(i) {
   const d = displays[sel - 1], cv = canvas();
   if (d && cv) { cx = (d.x + d.w / 2) * cv.width; cy = (d.y + d.h / 2) * cv.height; ptr(); }   // 커서를 그 모니터 가운데로
 }
-addEventListener('resize', layout);
 
 // ---------- 자세: 반접힘(위 화면 + 아래 키보드) ↔ 펼침(화면 전체) ----------
 // 펼친 자세에서는 화면을 직접 터치해 조작한다 (탭 = 클릭, 길게 누르기 = 우클릭, 두 손가락 끌기 = 스크롤: noVNC 기본 동작).
