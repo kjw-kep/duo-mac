@@ -16,6 +16,7 @@ web/index.html                       start.sh 가 띄운다
 | `web/index.html` | 앱 전체 (화면·키보드·트랙패드·한글 조합·연결). 파일 하나다 |
 | `web/noVNC/` | noVNC 1.6.0 의 `core`·`vendor` 만 (MPL 2.0). noVNC-ARD 가 쓰는 판 그대로다 |
 | `web/ard/` | [noVNC-ARD](https://github.com/peetinc/noVNC-ARD) 1.1.2 의 패치 층 (MPL 2.0, 소리 디코더는 LGPL). 고치지 않고 그대로 둔다 |
+| `web/icon.svg`, `web/favicon.svg` | 앱 아이콘 원본(홈 화면용)과 단순 판(브라우저 탭용). `icon-*.png` 는 `qlmanage -t -s 1024 -o /tmp web/icon.svg` 로 뽑아 `sips -z` 로 줄인 것 |
 | `start.sh` | 서버 시작. 접속 주소를 알려 준다 |
 | `server.py` | websockify 에 진단 기록(`diag.log`)만 덧붙인 것 |
 
@@ -58,7 +59,11 @@ https 주소로 열어야 암호 기억(로그인 창에서 켰을 때만), 클�
 - **커버 화면의 왼쪽 빈칸(466 중 84)은 웹앱이 쓸 수 없다.** iOS 가 여백으로 알려 주지도 않는다.
 - **아이폰은 이 로그인 창의 암호 저장을 제안하지 않는다.** 그래서 앱 저장소(localStorage)에 둔다 (https 에서만).
 - **macOS 의 개인정보 허용 창은 원격 클릭을 받지 않는 것으로 보인다** (추정). 맥에서 직접 누른다.
-- noVNC·패치의 비공개 기능(`rfb._sendMouse`, `_handleWheel`, `_cursor`, `_updateCursor`, `_ardVirtualLogin`, `_ardAutoSelectDisplay`)을 쓴다. 올릴 때 확인한다.
+- **은행 보안 프로그램 TouchEn nxWeb(라온시큐어)이 깔려 있으면 접속이 10초마다 끊긴다.** 화면 공유를 켜질 때마다 0.6초 만에 끈다. 확인: `/usr/bin/log show --last 2m --predicate 'process == "launchd" AND eventMessage CONTAINS "sent by"'` 에 `TouchEN_TEWeb_Agent` 가 나온다. 제거: `/Applications/raonsecure/TouchEnnxWeb/TEWebUNInstall.pkg`.
+- **맥을 다시 켜면 Tailscale 이 꺼져 있을 수 있다.** `tailscale up` 으로 켠다.
+- 끊기면 이유와 연결 과정 마지막 몇 줄이 `diag.log` 에 남는다 (`fail`, `disc`, `ard`).
+- noVNC 는 포인터 좌표를 화면 배율로 나눠 보내고(`_sendMouse`), 커서 그림은 왼쪽 위를 기준으로 놓는다(`Cursor.move`). 둘 다 `index.html` 에서 보정한다.
+- noVNC·패치의 비공개 기능(`rfb._sendMouse`, `_handleWheel`, `_cursor`, `_updateCursor`, `_ardVirtualLogin`, `_ardAutoSelectDisplay`, `_fail`, `_display.scale`)을 쓴다. 올릴 때 확인한다.
 
 ## 보안
 

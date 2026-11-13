@@ -8,6 +8,9 @@
 <!-- black-translucent: 웹 화면이 시계 줄 밑까지 올라간다 ("black"이면 그 띠는 iOS 것이라 못 쓴다). 바꾼 뒤에는 홈 화면 아이콘을 지우고 다시 추가해야 적용된다 -->
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="manifest.json">
+<!-- 아이콘을 바꾼 뒤에는 홈 화면 아이콘을 지우고 다시 추가해야 보인다. icon.svg 가 원본이고 PNG 는 거기서 뽑는다 (README) -->
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
 <title>Duo Mac</title>
 <style>
 /* 조정값: 주소 뒤에 ?split=52&speed=1.2&top=30&yoff=5 처럼 붙여 바꾼다. split = 접힌 선 위치(%), speed = 트랙패드 속도, top = 맥 화면 위쪽 여백(px), yoff = 키 판정 위치 보정(px) */
@@ -86,6 +89,7 @@ body.flat #unflat{display:flex}
 
 <script type="module">
 import RFB from './noVNC/core/rfb.js';
+import { initLogging } from './noVNC/core/util/logging.js';
 import './ard/ard-patch.js';   // Apple 화면 공유 전용 기능을 noVNC에 덧붙인다: 맥 계정 로그인, 가벼운 압축, 모니터 선택, 실제 커서, 클립보드 (noVNC-ARD, MPL 2.0)
 
 const $ = id => document.getElementById(id);
@@ -288,7 +292,10 @@ const canvas = () => $('screen').querySelector('canvas');
 function ptr() {
   const cv = canvas(); if (!connected || !cv) return;
   clampPt(cv);
-  rfb._sendMouse(cx | 0, cy | 0, mask);   // noVNC 공개 API에는 포인터 전송이 없다. 버튼은 1 = 왼쪽, 4 = 오른쪽 (맥 순서로는 패치가 바꿔 준다)
+  // noVNC 공개 API에는 포인터 전송이 없다. 버튼은 1 = 왼쪽, 4 = 오른쪽 (맥 순서로는 패치가 바꿔 준다).
+  // _sendMouse 는 받은 좌표를 '화면에 그려진 크기' 기준으로 보고 배율로 나눠 맥 좌표를 만든다. 우리는 맥 좌표를 갖고 있으므로 미리 곱해 보낸다 (+.5: 나눈 뒤 버림에서 1픽셀 밀리지 않게)
+  const s = rfb._display?.scale || 1;
+  rfb._sendMouse(((cx | 0) + .5) * s, ((cy | 0) + .5) * s, mask);
   layout();   // 세로로 긴 모니터는 커서를 따라 위아래로 움직인다
   dotAt(cv); dbg();
 }
@@ -302,11 +309,11 @@ function dbg(note = '') {
 // 맥 커서: 맥이 커서 모양을 보내 주면 그 그림을 우리 좌표에 그린다 (noVNC의 커서 그리기는 터치 기기에서만 동작한다).
 // 모양을 아직 못 받았거나 터치 기기가 아니면 흰 점으로 대신한다.
 const touch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-let hasCur = false, moveCur = () => {};
+let hasCur = false, moveCur = () => {}, hot = [0, 0];
 function dotAt(cv) {
   const r = cv.getBoundingClientRect(), S = $('screen').getBoundingClientRect(), dot = $('cursor');
   const x = r.left + cx / cv.width * r.width, y = r.top + cy / cv.height * r.height, real = hasCur && touch;
-  if (real) moveCur(x, y);
+  if (real) moveCur(x - hot[0], y - hot[1]);   // noVNC 의 move 는 그림의 왼쪽 위를 그 자리에 놓는다. 커서의 기준점(화살표 끝, I 막대의 가운데)이 오게 그만큼 당긴다
   dot.style.display = !real && y >= S.top && y <= S.bottom && x >= S.left && x <= S.right ? 'block' : 'none';
   dot.style.left = x + 'px'; dot.style.top = y + 'px';
 }
@@ -410,6 +417,13 @@ async function tick() {
 }
 setInterval(() => document.hidden || tick(), 5000); tick();
 // 진단 보고: 맥의 diag.log에 남긴다 (값은 요청 주소에 실려 간다). 오류는 항상, 기기의 화면 수치는 ?debug 일 때만 보낸다. 입력한 글과 암호는 보내지 않는다.
+// 연결 과정의 마지막 기록 몇 줄을 들고 있다가, 붙지 못하고 끊기면 diag.log 로 보낸다 (암호는 기록에 없다)
+const ardLog = [];
+for (const k of ['info', 'warn', 'error']) {
+  const o = console[k].bind(console);
+  console[k] = (...a) => { if (('' + a[0]).startsWith('ARD')) { ardLog.push(a.join(' ').slice(0, 200)); if (ardLog.length > 14) ardLog.shift(); } o(...a); };
+}
+initLogging('info');
 const report = o => fetch('manifest.json?diag=' + encodeURIComponent(JSON.stringify(o)), {cache: 'no-store'}).catch(() => {});
 addEventListener('error', e => report({err: e.message, at: (e.filename || '').split('/').pop() + ':' + e.lineno}));
 addEventListener('unhandledrejection', e => report({err: '' + (e.reason?.message || e.reason)}));
@@ -493,8 +507,9 @@ function connect() {
   // 커서 그림은 우리 좌표(dotAt)로만 옮긴다. noVNC와 패치가 스스로 옮기는 것은 터치 위치·화면 좌표 기준이라 트랙패드와 맞지 않는다.
   const cur = rfb._cursor, uc = rfb._updateCursor.bind(rfb);
   moveCur = cur.move.bind(cur); cur.move = () => {}; hasCur = false;
-  rfb._updateCursor = (rgba, hx, hy, w, h) => { hasCur = w > 1; uc(rgba, hx, hy, w, h); const cv = canvas(); if (cv) dotAt(cv); };
+  rfb._updateCursor = (rgba, hx, hy, w, h) => { hasCur = w > 1; hot = [hx, hy]; uc(rgba, hx, hy, w, h); const cv = canvas(); if (cv) dotAt(cv); };
   let badPass = false;
+  const fail = rfb._fail.bind(rfb); rfb._fail = m => { report({fail: '' + m}); return fail(m); };   // 끊긴 이유를 diag.log 에 남긴다 (암호·입력 내용은 들어 있지 않다)
   rfb.addEventListener('connect', () => { connected = true; retryMs = 1000; status(''); layout(); keepAwake();
     ls.set('macuser', creds.username); ls.set('macpw', isSecureContext && ls.get('keep') ? creds.password : '');
     rfb._sock._websocket?.addEventListener('message', e => rx += e.data.byteLength || 0);
@@ -506,7 +521,9 @@ function connect() {
     pick(sel); const cv = canvas(); if (cv) { clampPt(cv); dotAt(cv); }
   });
   rfb.addEventListener('clipboard', e => macClip = e.detail.text);
-  rfb.addEventListener('disconnect', () => {
+  rfb.addEventListener('disconnect', e => {
+    report({disc: e.detail.clean ? 'clean' : 'unclean', was: connected});
+    if (!connected) ardLog.splice(0).forEach(l => report({ard: l}));   // 붙기 전에 끊겼으면 어디까지 갔는지 남긴다
     connected = false; rfb = null; hasCur = false; $('cursor').style.display = 'none'; $('creds').style.display = 'none';
     if (badPass) return status('계정 이름이나 암호가 맞지 않습니다. 여기를 누르면 다시 시도합니다.');
     // 끊기면 스스로 다시 붙는다 (1초부터 10초까지 간격을 늘려 가며). 암호는 앱이 떠 있는 동안 메모리에 있으므로 다시 묻지 않는다.
@@ -590,6 +607,15 @@ if (q.has('selftest')) {
     const calls = []; rfb = {_sendMouse: (x, y, m) => calls.push('m' + m), _handleWheel: e => calls.push('w' + e.deltaY)}; connected = true;
     click(4); wheel(-45); connected = false; rfb = null;
     res.push(calls.join() === 'm4,m0,w-45');
+  }
+  { // 화면이 줄어들어 그려져도(배율 0.3) 맥에는 우리가 가진 맥 좌표 그대로 간다 (noVNC 가 배율로 나누는 것을 흉내 낸다)
+    let got; rfb = {_display: {scale: .3}, _sendMouse(x, y) { got = [x / .3 | 0, y / .3 | 0]; }}; connected = true;
+    size(1920, 1080); cx = 1234; cy = 777; ptr(); connected = false; rfb = null;
+    res.push(got + '' === '1234,777');
+    // 커서 그림은 기준점이 그 자리에 오게 놓인다: 기준점이 (10, 12) 이면 그림의 왼쪽 위는 그만큼 왼쪽 위
+    let at; const mc = moveCur, hc = hasCur, r = fake.getBoundingClientRect(); moveCur = (x, y) => at = [x, y]; hasCur = true; hot = [10, 12];
+    cx = 0; cy = 0; dotAt(fake); moveCur = mc; hasCur = hc; hot = [0, 0];
+    res.push(!touch || (Math.abs(at[0] - (r.left - 10)) < .01 && Math.abs(at[1] - (r.top - 12)) < .01));
   }
   fake.remove(); layout();
   status('자체 점검: ' + (res.every(Boolean) ? '통과 ' : '실패 ') + res.map(r => r ? '✓' : '✗').join(''));

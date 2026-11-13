@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<defs>
+
+<linearGradient id="e-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4A4E58"></stop><stop offset="1" stop-color="#0B0C0F"></stop></linearGradient>
+<radialGradient id="e-toplight" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.2"></stop><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"></stop></radialGradient>
+<radialGradient id="e-shadow" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#000000" stop-opacity="0.6"></stop><stop offset="1" stop-color="#000000" stop-opacity="0"></stop></radialGradient>
+<linearGradient id="e-alu" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FAFBFC"></stop><stop offset="0.5" stop-color="#C9CDD4"></stop><stop offset="1" stop-color="#989DA6"></stop></linearGradient>
+<linearGradient id="e-rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"></stop><stop offset="1" stop-color="#7C818A"></stop></linearGradient>
+<linearGradient id="e-hinge" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9A9EA7"></stop><stop offset="0.5" stop-color="#50545B"></stop><stop offset="1" stop-color="#9A9EA7"></stop></linearGradient>
+<linearGradient id="e-wall" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2A5BFF"></stop><stop offset="0.55" stop-color="#7E4FE8"></stop><stop offset="1" stop-color="#3B1D8F"></stop></linearGradient>
+<radialGradient id="e-blob1" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#FFB36B" stop-opacity="0.95"></stop><stop offset="1" stop-color="#FFB36B" stop-opacity="0"></stop></radialGradient>
+<radialGradient id="e-blob2" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#46D6FF" stop-opacity="0.85"></stop><stop offset="1" stop-color="#46D6FF" stop-opacity="0"></stop></radialGradient>
+<radialGradient id="e-blob3" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#FF5FA2" stop-opacity="0.75"></stop><stop offset="1" stop-color="#FF5FA2" stop-opacity="0"></stop></radialGradient>
+<linearGradient id="e-key" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5E636D"></stop><stop offset="1" stop-color="#3C4048"></stop></linearGradient>
+<pattern id="e-keys" patternUnits="userSpaceOnUse" x="17.2" y="36.6" width="3.38" height="3.5"><rect width="2.58" height="2.7" rx="0.6" fill="url(#e-key)"></rect></pattern>
+<clipPath id="e-screen"><rect x="14.8" y="8.2" width="34.4" height="21.8" rx="5"></rect></clipPath>
+</defs>
+
+<rect width="64" height="64" fill="url(#e-bg)"></rect>
+<ellipse cx="32" cy="6" rx="38" ry="22" fill="url(#e-toplight)"></ellipse>
+<ellipse cx="32" cy="58.6" rx="22" ry="3.4" fill="url(#e-shadow)"></ellipse>
+<rect x="12.6" y="6" width="38.8" height="52" rx="7" fill="url(#e-alu)" stroke="url(#e-rim)" stroke-width="0.5"></rect>
+<rect x="12.6" y="30.4" width="38.8" height="3.2" fill="url(#e-hinge)"></rect>
+<g clip-path="url(#e-screen)">
+<rect x="14.8" y="8.2" width="34.4" height="21.8" fill="url(#e-wall)"></rect>
+<circle cx="19" cy="27" r="14" fill="url(#e-blob1)"></circle>
+<circle cx="46" cy="10" r="13" fill="url(#e-blob2)"></circle>
+<circle cx="41" cy="31" r="10" fill="url(#e-blob3)"></circle>
+<rect x="30" y="14.2" width="16" height="10.6" rx="1.8" fill="#FFFFFF" opacity="0.35"></rect>
+<rect x="18.5" y="12.6" width="20" height="13.2" rx="2" fill="#FDFDFE"></rect>
+<rect x="18.5" y="12.6" width="20" height="3.2" rx="2" fill="#E4E6EB"></rect>
+<rect x="18.5" y="14.4" width="20" height="1.4" fill="#E4E6EB"></rect>
+<circle cx="20.4" cy="14.2" r="0.75" fill="#FF5F57"></circle><circle cx="22.6" cy="14.2" r="0.75" fill="#FEBC2E"></circle><circle cx="24.8" cy="14.2" r="0.75" fill="#28C840"></circle>
+<rect x="18.5" y="15.8" width="5.2" height="8" fill="#F0F1F4"></rect>
+<rect x="19.6" y="17.4" width="3" height="0.9" rx="0.45" fill="#C5C9D0"></rect><rect x="19.6" y="19.3" width="3" height="0.9" rx="0.45" fill="#C5C9D0"></rect><rect x="19.6" y="21.2" width="2.2" height="0.9" rx="0.45" fill="#C5C9D0"></rect>
+<rect x="25.4" y="17.4" width="10.5" height="1" rx="0.5" fill="#BFC3CB"></rect><rect x="25.4" y="19.5" width="8" height="1" rx="0.5" fill="#D8DBE0"></rect><rect x="25.4" y="21.6" width="9.4" height="1" rx="0.5" fill="#D8DBE0"></rect>
+<rect x="25.4" y="23.4" width="4.6" height="1.4" rx="0.7" fill="#2F6BFF"></rect>
+<rect x="23.6" y="26.9" width="16.8" height="2.5" rx="1" fill="#FFFFFF" opacity="0.35"></rect>
+<rect x="24.9" y="27.4" width="1.5" height="1.5" rx="0.45" fill="#2F6BFF"></rect><rect x="27.9" y="27.4" width="1.5" height="1.5" rx="0.45" fill="#28C840"></rect><rect x="30.9" y="27.4" width="1.5" height="1.5" rx="0.45" fill="#FEBC2E"></rect><rect x="33.9" y="27.4" width="1.5" height="1.5" rx="0.45" fill="#FF5F57"></rect><rect x="36.9" y="27.4" width="1.5" height="1.5" rx="0.45" fill="#F5F5F7"></rect>
+<rect x="29" y="9.3" width="6" height="1.5" rx="0.75" fill="#0B0B0C"></rect>
+<path d="M41 17.6 v6.2 l1.6 -1.4 l1.1 2.4 l1.1 -0.5 l-1.1 -2.3 h2.1 Z" fill="#0B0B0C" stroke="#FFFFFF" stroke-width="0.45" stroke-linejoin="round"></path>
+<path d="M14.8 8.2 H37 L25 30 H14.8 Z" fill="#FFFFFF" opacity="0.07"></path>
+</g>
+<rect x="14.8" y="8.2" width="34.4" height="21.8" rx="5" fill="none" stroke="#0B0B0C" stroke-width="0.5" opacity="0.55"></rect>
+<rect x="14.8" y="34" width="34.4" height="21.8" rx="5" fill="#101115" stroke="#0B0B0C" stroke-width="0.5"></rect>
+<rect x="17.2" y="36.6" width="29.62" height="9.7" fill="url(#e-keys)"></rect>
+<rect x="37.48" y="40.1" width="2.58" height="2.7" rx="0.6" fill="#5AA0FF"></rect>
+<g fill="url(#e-key)">
+<rect x="17.2" y="47.1" width="4.2" height="2.7" rx="0.6"></rect><rect x="22.2" y="47.1" width="4.2" height="2.7" rx="0.6"></rect><rect x="27.2" y="47.1" width="10.6" height="2.7" rx="0.6"></rect><rect x="38.6" y="47.1" width="4.2" height="2.7" rx="0.6"></rect><rect x="43.6" y="47.1" width="3.22" height="2.7" rx="0.6"></rect>
+</g>
+<rect x="23.5" y="50.9" width="17" height="3.3" rx="1.1" fill="#1C1E24" stroke="#3A3D45" stroke-width="0.3"></rect>
+</svg>
