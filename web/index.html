@@ -38,12 +38,19 @@ html,body{margin:0;height:var(--H);background:#000;color:#ddd;font:14px -apple-s
 .key.down{background:#636366}.key.on{background:#0a84ff;color:#fff}
 /* 좁은 화면(듀오의 커버 화면, 일반 아이폰): 글자 키보드는 키가 너무 작아지므로 자주 쓰는 키 두 줄과 큰 트랙패드만 둔다.
    글자는 '글 보내기'로 아이폰 키보드를 쓴다. 연결 상태는 시계와 겹치지 않게 맥 화면 왼쪽 아래 구석에 둔다. */
-@media (max-width:500px){
+@media (max-width:500px),(max-height:500px) and (orientation:landscape){
   #deck{--crease:6px}
   #tools{flex:0 0 64px;flex-wrap:wrap}
   #mon{flex:1 0 100%}
   #pad{flex:1}
   #info{top:auto;left:8px;bottom:calc(var(--H) - var(--sp) + 2px)}
+}
+/* 일반 폰을 가로로 돌렸을 때: 위아래로 나누면 트랙패드 자리가 없으므로 왼쪽에 맥 화면, 오른쪽에 조작부를 둔다 (--sf 는 applySplit 이 1로 둔다) */
+@media (max-height:500px) and (orientation:landscape){
+  #screen,#status{left:env(safe-area-inset-left);right:38%}
+  #info{left:calc(env(safe-area-inset-left) + 8px)}
+  #deck{top:0;left:62%;height:var(--H);padding-right:max(6px,env(safe-area-inset-right))}
+  body.flat #screen,body.flat #status{left:0;right:0}
 }
 #pad{flex:2;background:#2c2c2e;border-radius:10px 10px var(--corner) var(--corner)}
 /* 눌린 글자를 손가락 위로 크게 띄운다 (손가락에 가려 무엇이 눌렸는지 안 보이므로) */
@@ -75,14 +82,14 @@ body.flat #unflat{display:flex}
 <form id="paste">
   <textarea id="ptext" placeholder="여기에 붙여넣거나 입력한 뒤 보내기를 누르세요"></textarea>
   <label><input type="checkbox" id="plive"> 입력하는 대로 바로 맥에 치기 (받아쓰기용)</label>
-  <button type="button" id="pclip" style="display:none">아이폰 클립보드 가져오기</button>
+  <button type="button" id="pclip" style="display:none">휴대폰 클립보드 가져오기</button>
   <button type="button" id="pmac">맥에서 복사한 글 가져오기</button>
   <div><button type="button" id="pclose">닫기</button><button>맥으로 보내기</button></div>
 </form>
 <form id="creds">
   <input id="user" placeholder="맥 계정 이름" autocapitalize="none" autocorrect="off" spellcheck="false">
   <input id="pass" type="password" placeholder="맥 로그인 암호">
-  <label><input type="checkbox" id="keep"> 이 아이폰에 암호 기억</label>
+  <label id="keepl"><input type="checkbox" id="keep"> 이 휴대폰에 암호 기억</label>
   <button>연결</button>
 </form>
 <div id="deck"><div id="tools"><div id="mon"></div><div class="key" id="zo">－</div><div class="key" id="zi">＋</div><div class="key" id="flatb">펼침</div><div class="key" id="pasteb">글 보내기</div><div class="key" id="kbt">자판</div></div><div id="pad"></div></div>
@@ -96,9 +103,11 @@ const $ = id => document.getElementById(id);
 const q = new URLSearchParams(location.search);   // 주소 뒤 조정값: split speed top yoff / 시험용: debug selftest demo (README 참고)
 let rx = 0;   // 받은 바이트 (연결 상태 표시용)
 // 화면:조작부 비율. 듀오 안쪽 화면은 접힌 선(절반)에 맞추고, 좁은 화면은 접힌 선이 없으므로 맥 화면 한 장이 들어갈 만큼만 위에 준다.
-const narrow = () => innerWidth < 500;
+// 가로로 돌린 일반 폰(side)은 좌우로 나누므로 높이를 다 쓴다.
+const side = matchMedia('(max-height:500px) and (orientation:landscape)');
+const narrow = () => innerWidth < 500 || side.matches;
 let flat = false, safeTop = 0;
-const applySplit = () => document.documentElement.style.setProperty('--sf', flat ? 1 : q.get('split') ? q.get('split') / 100 : narrow() ? .45 : .5);
+const applySplit = () => document.documentElement.style.setProperty('--sf', flat || side.matches ? 1 : q.get('split') ? q.get('split') / 100 : narrow() ? .45 : .5);
 // 높이는 %가 아니라 innerHeight(--H)로 잡는다. 홈 화면 앱에서 black-translucent를 쓰면 100%는 상태 줄만큼 짧게(951 → 869) 나와
 // 아래가 비고 키보드가 올라간다. (듀오에서 잰 값: innerHeight 951, clientHeight 869, screen.height 678 = 커버 화면이라 못 쓴다)
 const inset = side => {   // 시계 줄·홈 막대가 차지하는 여백(px). CSS 값이라 요소를 하나 만들어 잰다
@@ -494,6 +503,9 @@ const ls = {
   get: k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } },
   set: (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch {} },
 };
+// 동료에게 나눠 준 맥(setup.sh 가 web/team.txt 를 만든다)에서는 암호를 기억하지 않는다. 폰을 잃어버리면 맥 전체가 열리기 때문이다.
+const TEAM = await fetch('team.txt', {method: 'HEAD', cache: 'no-store'}).then(r => r.ok, () => false);
+if (TEAM) { ls.set('keep', ''); ls.set('macpw', ''); $('keepl').style.display = 'none'; }
 ls.set('vncpw', '');   // 예전 방식(화면 공유 전용 암호)으로 저장해 둔 것을 지운다
 let creds = isSecureContext && ls.get('macpw') ? {username: ls.get('macuser'), password: ls.get('macpw')} : {};
 const status = s => $('status').textContent = s;
@@ -617,6 +629,11 @@ if (q.has('selftest')) {
     cx = 0; cy = 0; dotAt(fake); moveCur = mc; hasCur = hc; hot = [0, 0];
     res.push(!touch || (Math.abs(at[0] - (r.left - 10)) < .01 && Math.abs(at[1] - (r.top - 12)) < .01));
   }
+  { // 어느 방향으로 들어도 트랙패드를 쓸 만한 크기로 두고, 맥 화면과 겹치지 않는다 (가로로 돌린 폰에서 트랙패드가 사라지던 문제)
+    const P = pad.getBoundingClientRect(), S = $('screen').getBoundingClientRect();
+    res.push(P.height >= 90 && P.width >= 200 && (P.top >= S.bottom || P.left >= S.right - 1));
+  }
+  res.push(!TEAM || (!ls.get('macpw') && !creds.password && !$('keepl').offsetParent && getComputedStyle($('keepl')).display === 'none'));   // 나눠 준 맥에서는 암호 기억이 없다
   fake.remove(); layout();
   status('자체 점검: ' + (res.every(Boolean) ? '통과 ' : '실패 ') + res.map(r => r ? '✓' : '✗').join(''));
   (async () => {   // 바로 치기: 입력칸이 '가' → '간' 으로 바뀌면 가 를 치고, 지우고, 간 을 친다 (순서대로)

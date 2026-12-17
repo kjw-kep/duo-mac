@@ -1,8 +1,26 @@
 # Duo Mac
 
-아이폰 듀오를 90도로 접어 **위 화면은 맥 화면, 아래 화면은 키보드·트랙패드**로 쓰는 맥 원격 조작 웹앱(PWA).
+폰을 **자기 맥의 화면·키보드·트랙패드**로 쓰는 원격 조작 웹앱(PWA). 아이폰 듀오는 90도로 접어 위아래로, 일반 폰은 세로·가로 모두 쓴다.
 맥에 내장된 화면 공유를 웹소켓으로 중계해 아이폰 사파리에서 연다. 앱스토어 설치가 필요 없다.
 화면 공유의 Apple 전용 기능(가벼운 압축, 모니터 선택, 실제 커서, 클립보드)은 noVNC-ARD 패치로 쓴다.
+
+## 동료용: 처음 설치하기
+
+1. 받은 폴더를 `~/duo-mac` 에 두고, 그 폴더에서 Claude Code 를 연다.
+2. **"설치해줘"** 라고 말한다. 클로드가 `CLAUDE.md` 를 읽고 진행한다.
+3. 중간에 화면 공유 켜기, 맥 암호 입력, Tailscale 로그인은 직접 한다. **맥 암호는 대화창에 적지 않는다.**
+
+필요한 것: 맥(윈도우는 안 된다), 아이폰이나 안드로이드 폰, 회사 Tailscale 초대.
+
+## 관리자용: 회사 Tailscale 준비 (한 번만)
+
+1. 회사 계정으로 Tailscale 을 만들고 동료를 초대한다 (무료 요금제는 비상업용이다).
+2. DNS 설정에서 MagicDNS 와 HTTPS 인증서를 켠다. 안 켜면 `setup.sh` 가 https 주소를 만들지 못한다.
+3. Access controls 를 아래로 바꾼다. **각자 자기 기기에만** 접속된다. 기본값은 모두가 서로의 맥에 닿을 수 있다.
+   ```json
+   {"grants": [{"src": ["autogroup:member"], "dst": ["autogroup:self"], "ip": ["*"]}]}
+   ```
+4. 퇴사자는 Tailscale 에서 사용자를 지우면 그 즉시 접속이 끊긴다. 폰을 잃어버리면 그 기기만 지운다.
 
 ## 구조
 
@@ -17,10 +35,13 @@ web/index.html                       start.sh 가 띄운다
 | `web/noVNC/` | noVNC 1.6.0 의 `core`·`vendor` 만 (MPL 2.0). noVNC-ARD 가 쓰는 판 그대로다 |
 | `web/ard/` | [noVNC-ARD](https://github.com/peetinc/noVNC-ARD) 1.1.2 의 패치 층 (MPL 2.0, 소리 디코더는 LGPL). 고치지 않고 그대로 둔다 |
 | `web/icon.svg`, `web/favicon.svg` | 앱 아이콘 원본(홈 화면용)과 단순 판(브라우저 탭용). `icon-*.png` 는 `qlmanage -t -s 1024 -o /tmp web/icon.svg` 로 뽑아 `sips -z` 로 줄인 것 |
+| `setup.sh` | 동료 맥에 설치하고 점검한다. 여러 번 실행해도 된다. `web/team.txt` 를 만든다 |
+| `web/team.txt` | 있으면 이 맥 안에서만 접속을 받고(밖에서는 Tailscale https 로만), 폰에 암호를 기억하지 않는다. 커밋하지 않는다 |
+| `CLAUDE.md` | 동료의 클로드가 읽는 설치·문제 해결 안내 |
 | `start.sh` | 서버 시작. 접속 주소를 알려 준다 |
 | `server.py` | websockify 에 진단 기록(`diag.log`)만 덧붙인 것 |
 
-## 설치 (맥)
+## 손으로 설치 (맥)
 
 1. 시스템 설정 → 일반 → 공유 → **화면 공유** 켜기. 로그인은 맥 계정 이름과 맥 로그인 암호로 한다.
 2. 잠금 창 대신 지금 쓰는 화면이 보이게 한다 (한 번만):
@@ -61,11 +82,13 @@ https 주소로 열어야 암호 기억(로그인 창에서 켰을 때만), 클�
 - **macOS 의 개인정보 허용 창은 원격 클릭을 받지 않는 것으로 보인다** (추정). 맥에서 직접 누른다.
 - **은행 보안 프로그램 TouchEn nxWeb(라온시큐어)이 깔려 있으면 접속이 10초마다 끊긴다.** 화면 공유를 켜질 때마다 0.6초 만에 끈다. 확인: `/usr/bin/log show --last 2m --predicate 'process == "launchd" AND eventMessage CONTAINS "sent by"'` 에 `TouchEN_TEWeb_Agent` 가 나온다. 제거: `/Applications/raonsecure/TouchEnnxWeb/TEWebUNInstall.pkg`.
 - **맥을 다시 켜면 Tailscale 이 꺼져 있을 수 있다.** `tailscale up` 으로 켠다.
+- **폰에서 "서버를 찾을 수 없음"이면 폰의 Tailscale 이 꺼진 것이다.** iOS 가 꺼 두는 일이 있다.
+- **`pip install websockify` 를 그대로 쓰지 않는다.** 쓰지 않는 cryptography 를 맥에서 직접 빌드하려다 오래 걸리거나 실패한다. `requirements.txt` 와 `--no-deps` 로 받는다.
 - 끊기면 이유와 연결 과정 마지막 몇 줄이 `diag.log` 에 남는다 (`fail`, `disc`, `ard`).
 - noVNC 는 포인터 좌표를 화면 배율로 나눠 보내고(`_sendMouse`), 커서 그림은 왼쪽 위를 기준으로 놓는다(`Cursor.move`). 둘 다 `index.html` 에서 보정한다.
 - noVNC·패치의 비공개 기능(`rfb._sendMouse`, `_handleWheel`, `_cursor`, `_updateCursor`, `_ardVirtualLogin`, `_ardAutoSelectDisplay`, `_fail`, `_display.scale`)을 쓴다. 올릴 때 확인한다.
 
 ## 보안
 
-- 맥 계정 암호가 유일한 문이다. `http://…:6080` 은 같은 와이파이 안에서 열린다. 남에게 나눠 줄 때는 Tailscale 로만 열리게 바꾼다.
+- 맥 계정 암호가 유일한 문이다. `http://…:6080` 은 같은 와이파이 안에서 열린다. `setup.sh` 로 설치하면 이 주소는 닫히고 Tailscale 로만 열린다.
 - 암호 기억을 켜면 맥 로그인 암호가 아이폰의 앱 저장소에 평문으로 있다. 홈 화면 아이콘을 지우면 함께 지워진다.

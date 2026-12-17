@@ -1,0 +1,3 @@
+# --no-deps 로 설치한다. websockify 가 딸려 오게 하는 나머지(cryptography 등)는 쓰지 않는데, 맥에 따라 직접 빌드하다 실패한다
+websockify==0.13.0
+numpy
