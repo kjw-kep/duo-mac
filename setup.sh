@@ -45,13 +45,13 @@ lsof -nP -iTCP:"$PORT" -sTCP:LISTEN | grep -q "TCP 127.0.0.1:" && ok "이 맥 �
 
 echo "── 3. Tailscale"
 TS=${TS:-/Applications/Tailscale.app/Contents/MacOS/Tailscale}; [ -x "$TS" ] || TS=$(command -v tailscale)
-if [ -z "$TS" ]; then bad "Tailscale 없음 → https://tailscale.com/download 에서 설치하고 회사 계정으로 로그인"
+if [ -z "$TS" ]; then bad "Tailscale 없음 → https://tailscale.com/download 에서 설치하고 본인 계정으로 로그인 (회사 이메일 말고)"
 elif ! limit 10 "$TS" status >/dev/null 2>&1; then bad "Tailscale 꺼짐 → 메뉴 막대의 Tailscale 에서 로그인하고 켜기"
 else
   ok "Tailscale 켜져 있음"
   OUT=$(limit 20 "$TS" serve --bg "$PORT" 2>&1)
   URL=$("$TS" serve status 2>/dev/null | grep -m1 -o "https://[^ ]*")
-  if [ -z "$URL" ]; then bad "https 주소를 못 만듦 (회사 Tailscale 관리자가 HTTPS 를 켜야 할 수 있음):"; echo "$OUT" | head -5
+  if [ -z "$URL" ]; then bad "https 주소를 못 만듦 → 아래에 주소가 나오면 본인이 열어 HTTPS 를 켜고 다시 실행:"; echo "$OUT" | head -10
   else   # 인증서를 처음 만들 때는 조금 걸린다
     i=0; until curl -sf -o /dev/null -m 10 "$URL/manifest.json" || [ $i -ge 5 ]; do i=$((i+1)); sleep 3; done
     [ $i -lt 5 ] && ok "https 주소 열림" || bad "https 주소가 응답하지 않음: $URL"
